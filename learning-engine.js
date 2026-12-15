@@ -37,6 +37,11 @@ function applyCoursePathV42(data,ref,audio,book){
  for(const [id,meta] of Object.entries(ext.meta)){
   const w=words.get(id);if(!w)continue;w.studyOrigin=meta;if(meta.pos)w.pos=meta.pos;
  }
+ // Normalize abbreviated labels only after the lesson and supplemental vocabulary have merged.
+ if(typeof guideData44!=='undefined')for(const w of data.vocab){
+  const label=guideData44.labels?.[w.id];
+  if(label)w.pos=label
+ }
  for(const l of data.lessons)l.vocabCount=data.vocab.filter(w=>w.lessons.includes(l.id)).length;
  for(const row of ext.forms){
   const w=words.get(row.wordId);w.studyForms=row.forms;

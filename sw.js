@@ -1,5 +1,5 @@
-const SHELL='nihongo-series-shell-v44',AUDIO='nihongo-audio-original-v1';
-const ASSETS=["./","./index.html","./loader.js?v=44","./icon.svg","./manifest.webmanifest"];
+const SHELL='nihongo-series-shell-v45',AUDIO='nihongo-audio-original-v1';
+const ASSETS=["./","./index.html","./loader.js?v=45","./icon.svg","./manifest.webmanifest"];
 const BOOK_BACKUP_V13="https://raw.githubusercontent.com/nihongo114514/nihongo114514.github.io/6bbba7ece35a5bdcd91274b100c0175130b62bdb/";
 const pendingAudio=new Map();
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));

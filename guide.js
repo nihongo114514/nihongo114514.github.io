@@ -14,7 +14,7 @@ const Guide44=(()=>{
  const unitID=u=>canon(u.word&&!u.ja?'word:'+u.id:u.id);
  const rules=u=>db.byId[unitID(u)]||(!u.id||u.id.startsWith('word:')&&!u.pos&&!u.word?db.legacy[u.ja]:null)||[];
  const context=(u,w)=>{
-  const x=w.word||u.ja,z=w.meaning||u.zh||'',pos=w.pos||'',gloss=z.split(/[。；;（]/)[0].slice(0,46);
+  const x=w.word||u.ja,z=w.meaning||u.zh||'',pos=w.pos||'',gloss=(z.replace(/^（[^）]*）/,'').split(/[。；;（]/)[0]||z).slice(0,54);
   const example=w.contexts?.find(e=>e.ja?.includes(x)&&e.ja!==x);
   const part=example?.parts?.find(p=>p.chunk.includes(x)&&p.note);
   if(part&&part.chunk.replace(/[，。、「」？！]/g,'')!==x&&part.chunk.length<34&&part.note.length>4&&!/助词|数量|数词|形容|助动词/.test(pos))return '「'+part.chunk.replace(/[、。？！]$/,'')+'」'+(part.role?'在句中表示'+part.role+'。':'。')+part.note;
@@ -35,6 +35,7 @@ const Guide44=(()=>{
   if(/助动词|助動詞/.test(pos))return '助动词接在前面的词后，补充时间、肯否或语气。「'+x+'」在这里表示'+gloss+'。';
   if(/な形|形動|形动/.test(pos))return db.classes.a+'这里在「'+x+'」后加「な」就可以修饰名词。';
   if(/量词|数词|数量/.test(pos))return '「'+x+'」在这里表示“'+gloss+'”。按照这个单位的读法，整个数量读作「'+w.kana+'」。';
+  if(/人名|姓氏|称呼/.test(pos))return '「'+x+'」读「'+w.kana+'」。'+(/さん$|君$/.test(x)?'末尾的「'+(x.endsWith('さん')?'さん':'君')+'」是对人的称呼，自己报姓名时省去。':'称呼对方时，通常在姓氏后面加「さん」。自己介绍姓名时直接说姓名，再加「です」。');
   if(/名|代词|代名|地名/.test(pos))return '「'+x+'」是用来指人、事物或概念的名词。放在「は」前可提出话题，放在「です」前可作礼貌判断。名词本身不随过去或否定改变词尾。';
   if(/寒暄|口语|常用|感叹|感動/.test(pos))return '「'+x+'」作为一个整体使用，表达“'+gloss+'”。'+(x.endsWith('ます')||x.endsWith('です')?'末尾是礼貌说法，适合对不熟悉的人说。':'说话时按「'+w.kana+'」连贯读出，结合对话场合理解。');
   return '「'+x+'」这里读「'+(w.kana||u.kana||x)+'」，表示“'+gloss+'”。'+(w.contexts?.[0]?.zh?'在例句里结合“'+w.contexts[0].zh+'”这层意思来理解。':'')
@@ -56,6 +57,13 @@ const Guide44=(()=>{
   const line=v=>v&&out.push('<p>'+prose(v,u)+'</p>');
   const k=t?.k||o.k;
   if(k)line(kana(k));
+  if(w&&!k){
+   const p=w.pos||'';
+   if(p.includes('自他动词'))line('这个词有两种用法。说事情自身的变化时叫自动词，说人对某个对象做动作时叫他动词。');
+   else if(p.includes('自动词'))line('自动词说明谁做了动作，或什么发生了变化。用「が」可以指出动作或变化的主体。');
+   else if(p.includes('他动词'))line('他动词说明对谁或对什么做动作。动作直接涉及的对象一般用「を」标出。');
+   if(/上一段|下一段/.test(p))line(p.includes('上一段')?'「る」前的音在い段。い段排在う段上面，所以叫上一段。':'「る」前的音在え段。え段排在う段下面，所以叫下一段。');
+  }
   const table=t?.g?.id?.startsWith('num-')?t.g:t?.related44?.find(g=>g.id.startsWith('num-'));
   if(table&&t?.variants44?.length>1)out.push('<a class="guide-index text-button" href="#grammar/numbers/'+esc(table.id)+'">'+esc(table.title)+' →</a>');
   const intro=db.notes[db.concept[unitID(u)]];
