@@ -296,3 +296,27 @@ html{scroll-padding-top:calc(var(--site-header-height) + var(--section-header-he
 .path-count{margin-top:11px;font-size:.82em;color:var(--muted)}
 .path-main-link{margin:14px 0}
 .path-main .path-question .jp rt,.path-main .path-solution .jp rt,.path-main .path-study .jp rt,.path-main .path-preview .jp rt{visibility:visible}
+
+@font-face{font-family:OldHeiGBK;src:local("OldHeiGBK"),url("data:font/woff;base64,d09GRgABAAAAAAPQAA4AAAAAA/AAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABHU1VCAAADjAAAABoAAAAaaIxugE9TLzIAAAG0AAAARAAAAFaiKa/8Y21hcAAAAgAAAAAnAAAALAAMVF9nbHlmAAACOAAAAOUAAAEMJOoBBGhlYWQAAAFEAAAANgAAADb76lrPaGhlYQAAAXwAAAAcAAAAJAHoANhobXR4AAAB+AAAAAgAAAAIAVQAD2xvY2EAAAIwAAAABgAAAAYAhgAAbWF4cAAAAZgAAAAcAAAAIAAOAHFuYW1lAAADIAAAAFUAAAB2A+8b83Bvc3QAAAN4AAAAEwAAACD/1QAMcHJlcAAAAigAAAAIAAAACHACARJ2aGVhAAADqAAAAB4AAAAkAZEAg3ZtdHgAAAPIAAAABgAAAAYBEAAAAAEAAAABAAC1XRoMXw889QALAQAAAAAAtISQDgAAAADnRowQAA//3QDxAMsAAAAUAAIAAAAAAAB4nGNgZGBgePb/GAMDkMEPhB9BDBTABABlFQPAeJxjYGRgYGBiyGBgZgABRgYY4ABCIAAAC1MAgHicY2BkaGCcwMDKwMHQAIQMDAJQuoGBm8GBi52ZgZWTAQ44EEwGJxe3KAaHEJ0QHYZn/48xSDA8Y7ACCjOC5ACUtQpvAFQAAAEAAA94nGNgYGBkYAZiBgYeBhYGBSDNAoRAfojO//8QcvVVsDwDAFMSBrwAuAH/hbgAAY0AAAAAAIYAAHicJY1LTsMwGIT9P2LnXRRiJwpRSJMqESLqAtvNriuO0T1XYcHNOAOH4ARgwfL7ZjQjSBx+vsS3+BSdGMSbELt1bnGr7VEq65aL836almXWuvFW7yUuqzF1rXVdohqouZK3PQWspdT2jG5/uRhj/RTi2V9p38+0lnRoAQaADkDdd5Vs+/e4HRsFAGmVQMQEmclhAxiBACgpUlK6q2X/V0Ng5qCZiJI0/sd0eHpMw+bptbzdPiiWTLJqK2mSbn5IMFISs+N2zKKiKqKB87ucs+PzmAFgH35hQ1YMiBxLDA5/ARfhGAMAAAB4nGNgYGBj8GNgZmBk4WRgZBBiYICymRj4gDwImxlJnAWJzcrAwaAAZbOBxf0ZchhSGDwYUhkyGdwZnBi8GYKA7HSGUqB4IkMRgyGDHhAbAAD+Ggf7AAAAeJxjYGYAg/+XGHgYsAAALD8B4QAAAQAAAAoAFgAYAAFoYW5pAAgAAAAAAAAAAAAAeJxjYGRgYGj438DAAGQIMDAx/GMAM5EAIwBQxwMUAAABAAAAABAAAA==") format("woff");font-style:normal;font-weight:400;unicode-range:U+542C;font-display:swap}
+html body button.listen-button,html body button[data-action="audio-play"]{font-family:OldHeiGBK,var(--font-ui)!important;font-weight:400!important;font-style:normal!important;font-synthesis:none;letter-spacing:0}
+
+/* Worked examples keep the dictionary form beside its contextual ending. */
+.study-guide{display:block;grid-column:1/-1;width:100%;min-width:0;text-align:left;margin:16px 0 5px;line-height:1.94;font-family:var(--font-zh);font-size:var(--study-translation-size,16px);font-weight:400;color:var(--ink);overflow-wrap:anywhere}
+.study-guide p,.path-main .study-guide p,.reference-form .study-guide p{margin:4px 0 0;font:inherit;line-height:1.95;letter-spacing:normal;color:inherit}
+.study-guide .jp{font-family:var(--font-ja);font-size:1.04em;line-height:2.1;color:var(--ink)}
+.study-guide .guide-change{font-weight:600;font-size:1.25em;line-height:2.3;color:var(--ink)}
+.study-guide .guide-change .jp{font-size:1em}
+.guide-rule+.guide-rule,.study-guide>p+.guide-rule{margin-top:13px}
+.guide-arrow,.guide-parts small{color:var(--muted);font-weight:400}
+.guide-parts>div{margin:14px 0;padding-top:11px;border-top:1px solid var(--line)}
+.guide-parts>div>.jp{font-size:1.24em}
+.guide-parts small{display:inline-block;font:inherit;font-size:.83em;margin-left:1em}
+.study-guide rt{font-size:.55em;line-height:1;letter-spacing:0}
+.reference-form>.study-guide{margin:10px 0 0}
+.path-main .study-list>article{margin-bottom:26px;padding:0 0 20px;border-bottom:1px solid var(--line)}
+.path-main .study-list .path-tools{margin:8px 0}
+.path-main .study-list .path-example{margin:20px 0 0}
+.path-main .path-option{overflow-wrap:anywhere;min-width:0;font-family:var(--font-zh)}
+.paired-kana{font-family:var(--font-ja);display:inline-block;margin-right:1.25em;font-weight:600;line-height:1.8}
+.path-main .path-overview .path-line{flex-wrap:wrap}
+@media(max-width:650px){.study-guide{font-size:max(15px,var(--study-translation-size))}.study-guide .guide-change{font-size:1.2em}.paired-kana{display:block;margin:0 0 2px}.path-option{gap:11px;padding:9px 13px}}

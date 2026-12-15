@@ -45,7 +45,7 @@ const StudyV42=(()=>{
   const rounds=P.rounds(g),part=rounds[r.round];
   return r.round===rounds.length-1?{...part,end:r.queue.length}:part
  };
- const misses=scope=>Object.keys(state().mistakes).filter(key=>P.bank.has(key.split('~')[0])&&(!scope||key.startsWith(scope+'/')));
+ const misses=scope=>Object.keys(state().mistakes).filter(key=>{const t=P.bank.get(key.split('~')[0]);return t&&(!scope||t.group.s.key===scope||t.group.s.key.startsWith(scope+'/'))});
  let current=null,recording=null,stream=null,objectURL='',generation=0;
  function stopMic(){
   generation++;if(recording?.state==='recording')recording.stop();
@@ -73,9 +73,10 @@ const StudyV42=(()=>{
  function overview(lesson){
   const levels=lesson?lesson.stages:all(),g=goal(levels),l=g.s.lesson;
   const total=levels.reduce((a,s)=>a+s.groups.length,0),count=levels.reduce((a,s)=>a+done(s),0);
+  const remaining=levels.flatMap(s=>s.groups).reduce((a,g)=>a+(ok(g)?0:Math.max(0,P.queue(g.items).length-(state().runs[g.key]?.phase==='quiz'?state().runs[g.key].i:state().runs[g.key]?.round?P.rounds(g)[state().runs[g.key].round]?.offset||0:0))),0);
   const lead=levels.filter(passed).length,pending=misses(lesson?String(l.id):'').length;
   const wrong=link('wrong'+(lesson?'/'+l.id:''),'错题复习 · '+pending,'path-lite');
-  const summary=`<div class="path-overview"><div class="path-line"><span>${lesson?'本课':esc(window.BOOK_CONFIG.label)} · ${lead} / ${levels.length} 关</span>${wrong}</div>${progress(count,total)}</div>`;
+  const summary=`<div class="path-overview"><div class="path-line"><span>${lesson?'本课':esc(window.BOOK_CONFIG.label)} · ${lead} / ${levels.length} 关${remaining?' · 余 '+remaining+' 题':''}</span>${wrong}</div>${progress(count,total)}</div>`;
   const action=count===total?'重新学习':count||active(g)?'继续学习':'开始学习';
   const cta=`<div class="path-call">${link(g.key+(count===total?(lesson?'/lesson':'/book'):''),action+' · 第 '+g.s.ordinal+' 关 · '+stepLabel(g)+' →','path-primary')}</div>`;
   const jump=lesson?`<nav class="path-pager">${l.id>1?link(String(l.id-1),'← 上一课'):'<span></span>'}${link('','全册关卡')}${l.id<P.course.length?link(String(l.id+1),'下一课 →'):'<span></span>'}</nav>`:'';
@@ -96,14 +97,13 @@ const StudyV42=(()=>{
   const choose=`<select class="select" aria-label="切换小节" data-study-select="topic">${options(choices,g.id)}</select>`;
   const part=b.groups.length<2?'':`<select class="select" aria-label="本节进度" data-study-select="topic">${options(b.groups.map(v=>[v.id,(ok(v)?'✓ ':'')+roundCaption(v)+' · '+P.short(v.items[0].u.ja,10)]),g.id)}</select>`;
   const play=state().runs[g.key],range=play&&counts(play)?roundRange(g,play):P.rounds(g)[0];
-  const sample=g.items.slice(range.from,range.until).map(t=>t.u).filter((u,i,a)=>a.findIndex(q=>q.id===u.id)===i).map(u=>`<li>${jp(u.ja,u.ruby)}</li>`).join('');
   const primary=ok(g)&&!active(g)?link(g.key+'/section','从这里复习 →','path-primary'):link(g.key,routeFor(g)+' →','path-primary');
   const heading=b.count>1?'第 '+(1+g.offset+(play?.round||0))+' / '+b.count+' 轮 · ':'';
-  const focus=`<section class="path-focus"><h2>${esc(g.name)}</h2><div class="path-count">${heading}${range.until-range.from} 张学习卡 · ${range.end-range.offset} 道题</div><div class="path-call">${primary}</div><ul class="path-preview">${sample}</ul></section>`;
+  const focus=`<section class="path-focus"><h2>${esc(g.name)}</h2><div class="path-count">${heading}${range.end-range.offset} 题 · 本节共 ${P.queue(g.items).length} 题</div><div class="path-call">${primary}</div></section>`;
   return board(l,s)+`<section class="path-main" data-group-page="${s.key}">${info}<div class="path-controls">${choose}${part}</div>${focus}</section>`
  }
  function source(q){
-  const g=q.t.group,s=g.s;
+  const g=q.t.nearest44||q.t.group,s=g.s;
   return {book:book(),area:'学习',label:'学习 · '+chapter(s)+' · '+stepLabel(g)+' · '+g.name,route:'learn/q/'+qid(q),title:q.u.ja,titleJapanese:true,titleRuby:q.u.ruby}
  }
  function qid(q){return (q.label==='学习卡'?'s42-card-':'s42-')+q.key.replaceAll('/','-').replace('~','r')+'-v'+(q.seed||0)}
@@ -127,23 +127,32 @@ const StudyV42=(()=>{
   return nodes.map(n=>n.text).join('')===q.answer?nodes:null
  }
  function notebook(b,item){
-  const u=item.u;if(!u)return '';
-  return `<section class="notebook-study"><p class="path-overline">${esc(item.prompt)} · ${studyProseV18(item.question||'')}</p>${sentence(u)}<p>${studyProseV18(item.reason||'')}</p>${item.answer!==u.ja&&item.answer!==u.zh?'<p>参考答案　'+(item.answerNodes?jp(item.answer,item.answerNodes):studyProseV18(item.answer))+'</p>':''}${notebookListenV9(b,u.id,u)}</section>`
+  const u=item.u;if(!u)return '';const w=u.id?.startsWith('word:')?notebookWordV9(notebookDataV10(b),u.id.slice(5)):null,full=w||notebookUnitV10(b,u);
+  return `<section class="notebook-study"><p class="path-overline">${esc(item.prompt)} · ${studyProseV18(item.question||'')}</p>${sentence(u)}${item.reason&&item.reason!==Guide44.text(u)?'<p>'+studyProseV18(item.reason)+'</p>':''}${item.answer!==u.ja&&item.answer!==u.zh?'<p>参考答案　'+(item.answerNodes?jp(item.answer,item.answerNodes):studyProseV18(item.answer))+'</p>':''}${notebookListenV9(b,u.id,u)}${Guide44.render(full,{explanation:item.reason,w})}</section>`
  }
  const listen=u=>voiceButton(u,u.id,'','听','sentence');
  function sentence(u){return `<div class="path-ja">${jp(u.ja,u.ruby)}</div><div class="translation">${esc(u.zh)}</div>${romajiLineV10(u)}`}
+ function cardOps(t){
+  const q={t,u:t.u,key:t.key,label:'学习卡',answer:t.u.ja,reason:P.explanation(t),prompt:'学习卡'};
+  return `<div class="path-tools" data-card-key="${esc(t.key)}">${listen(t.u)}${controls(q)}</div>`
+ }
+ function inlineUnit(u,owner){
+  const pair=owner?.neighbors?.find(t=>t.u.id===u.id);
+  return `<div class="path-example">${u.speaker?'<p class="path-overline">'+jp(u.speaker,u.speakerRuby)+'</p>':''}${sentence(u)}${pair?cardOps(pair):listen(u)}${Guide44.render(u)}</div>`
+ }
  function modelCard(t,review=false){
   const u=t.u,g=t.g||{},w=t.w;
   const title=t.kind==='form'?t.pos+' · '+u.label:w?w.pos:t.k?'假名':g.title||u.topic||t.c?.point||({dialogue:'会话',body:'课文',extension:'精读补论',particle:'助词',speak:'口语表达',write:'写作练习',phonetic:'发音要点'})[t.kind]||'例句';
   const tag=t.kind==='form'?jp(t.base,t.baseRuby)+' → '+jp(u.ja,u.ruby):'';
   const formula=g.formula&&!t.k?`<div class="path-formula">${mixedJapaneseV18(g.formula,g.formulaRuby,'formula')}</div>`:'';
-  const explanation=P.explanation(t),note=!w&&explanation&&explanation!==u.zh?`<p class="path-explain">${studyProseV18(explanation)}</p>`:'';
+  const explanation=P.explanation(t),note=!w&&!t.k&&t.kind!=='form'&&explanation&&explanation!==u.zh?`<p class="path-explain">${studyProseV18(explanation)}</p>`:'';
   const caution=g.commonMistake?`<p class="path-tip">易错点　${studyProseV18(g.commonMistake)}</p>`:'';
   const context=t.previous||w?.contexts?.find(v=>v?.ja&&v.ja!==u.ja);
-  const example=context?`<div class="path-example">${sentence(context)}${listen(context)}</div>`:'';
-  const more=t.c?.section==='reading'?t.units.slice(1).map(v=>`<div class="path-example">${sentence(v)}${listen(v)}</div>`).join(''):'';
+  const example=context&&!t.passage44&&(!w||review||!t.goal||!t.group.s.readIDs?.has(context.id))?inlineUnit(context):'';
+  const more=[...(t.c?.section==='reading'?t.units.slice(1):[]),...(t.also||[])].map(v=>inlineUnit(v,t)).join('');
+  if(t.passage44&&!review)return `<div class="path-study path-lines">${t.passage44.map(v=>inlineUnit(v,t)).join('')}</div>`;
   const origin=w?.studyOrigin,mark=origin?.teacher?'老师讲义':origin?.sup?.[t.group.s.lesson.id]||origin?.copy?.length&&'五十音字帖'||'';
-  return `<div class="path-study"><div class="path-overline">${studyProseV18(title)}${mark?' · '+esc(mark):''}</div>${formula}${tag?'<div class="path-ja">'+tag+'</div><div class="translation">'+esc(u.zh)+'</div>'+romajiLineV10(u):sentence(u)}<div class="path-tools">${listen(u)}${controls({t,u,key:t.key,label:'学习卡',answer:u.ja,reason:explanation,prompt:'学习卡'})}</div>${note}${caution}${example}${more}</div>`
+  return `<div class="path-study"><div class="path-overline">${studyProseV18(title)}${mark?' · '+esc(mark):''}</div>${formula}${tag?'<div class="path-ja">'+tag+'</div><div class="translation">'+esc(u.zh)+'</div>'+romajiLineV10(u):sentence(u)}${cardOps(t)}${note}${Guide44.render(u,{t,explanation})}${caution}${example}${more}</div>`
  }
  function exerciseGroup(g,mode='learn',keys,forced){
   const st=state(),reuse=mode==='learn'&&st.runs[g.key];
@@ -167,7 +176,7 @@ const StudyV42=(()=>{
   if(r.review||r.done)return;
   const hit=override==null?P.correct(q,value):override;
   const key=q.key,st=state();
-  if(hit){r.correct++;if(['wrong','retry','single'].includes(r.mode))delete st.mistakes[key]}
+  if(hit){r.correct++;delete st.mistakes[key]}
   else{
    if(!r.errors.includes(key))r.errors.push(key);
    st.mistakes[key]=q.seed||0;
@@ -179,6 +188,7 @@ const StudyV42=(()=>{
   if(r.done)return;
   r.done=true;const st=state(),key=g.key;
   if(counts(r)){
+   if(g.fullItems){g.items=g.fullItems;g.rounds=g.fullRounds;g.block.count=g.rounds.length;delete g.fullItems;delete g.fullRounds}
    st.wins[key]=(st.wins[key]||0)+1;st.tries[key]=r.seed+1;
    st.results43??={};st.results43[key]=[r.initial,r.errors.length];
    const next=following(g,r);
@@ -206,14 +216,14 @@ const StudyV42=(()=>{
   if(!q.study42)return board()+notebookExamV29(book(),q)+examQuestionActionsV29(q);
   const t=P.bank.get(q.key.split('~')[0]);
   if(!t)return board()+notebook(book(),q);
-  const g=t.group;if(q.prompt==='学习卡'){current={g,q:{key:q.key,u:t.u,t,answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0,reason:P.explanation(t)},r:{done:true}};return board(g.s.lesson,g.s)+'<div class="path-main">'+modelCard(t)+link(g.s.key+'/set/'+g.id,'回到本节 →','path-lite')+'</div>'}
+  const g=t.nearest44||t.group;if(q.prompt==='学习卡'){current={g,q:{key:q.key,u:t.u,t,answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0,reason:P.explanation(t)},r:{done:true}};return board(g.s.lesson,g.s)+'<div class="path-main">'+modelCard(t)+link(g.s.key+'/set/'+g.id,'回到本节 →','path-lite')+'</div>'}
   const r=exerciseGroup(g,'single',[q.key],q.seed);
   return run(g,r)
  }
  function wrong(scope=''){
   const keys=misses(scope),st=state(),old=st.correction;
   if(old?.scope===scope&&old.queue?.[old.i]&&!old.done){
-   const g=P.bank.get(old.queue[old.i].split('~')[0])?.group;
+   const t=P.bank.get(old.queue[old.i].split('~')[0]),g=t?.nearest44||t?.group;
    if(g)return run(g,old)
   }
   const sub=scope?P.byKey.get(scope)?.name||'第 '+scope+' 课':'全册';
@@ -221,7 +231,7 @@ const StudyV42=(()=>{
  }
  function practiceWrong(scope,one){
   const st=state(),keys=one?[one]:misses(scope).slice(0,10);if(!keys.length)return;
-  const g=P.bank.get(keys[0].split('~')[0]).group,r=exerciseGroup(g,'wrong',keys);
+  const t=P.bank.get(keys[0].split('~')[0]),g=t.nearest44||t.group,r=exerciseGroup(g,'wrong',keys);
   r.seeds=Object.fromEntries(keys.map(k=>[k,st.mistakes[k]]));r.scope=scope;st.correction=r;save();navigateV8('learn/wrong'+(scope?'/'+scope:''))
  }
  function view(a,b,c,d){
@@ -249,18 +259,18 @@ const StudyV42=(()=>{
   if(q.type==='speak')return `<div class="path-record" data-recorder>${act('record','录音','','path-secondary')}<span data-rec-state role="status"></span><audio controls playsinline hidden></audio></div>`;
   if(q.type==='write')return `<textarea data-answer lang="ja" class="path-writing" aria-label="写作答案" rows="3" placeholder="写下你的表达" maxlength="700" spellcheck="false">${esc(r.draft)}</textarea>`;
   if(q.type==='order')return `<div class="path-built" aria-label="已选词块">${r.picks.map((n,i)=>act('undo',jp(q.chunks[n].text,q.chunks[n].ruby),i,'path-tile placed')).join('')||'<small>按顺序点选词块</small>'}</div><div class="path-tiles">${q.chunks.map((x,i)=>act('pick-word',jp(x.text,x.ruby),i,'path-tile',r.picks.includes(i)?'disabled':'')).join('')}</div>`;
-  if(q.type==='choice')return `<div class="path-options">${q.options.map((o,i)=>act('choose',`<small>${i+1}</small><span>${q.japanese?jp(o,optionNodesV42(o)):esc(o)}</span>`,i,'path-option')).join('')}</div>`;
+  if(q.type==='choice')return `<div class="path-options">${q.options.map((o,i)=>act('choose',`<small>${i+1}</small><span>${q.paired?'<span class="paired-kana" lang="ja">'+esc(o.split('　')[0])+'</span>'+esc(o.split('　').slice(1).join('　')):q.japanese?jp(o,optionNodesV42(o)):esc(o)}</span>`,i,'path-option')).join('')}</div>`;
   return `<input class="path-answer" data-answer lang="ja" aria-label="${esc(q.label)}答案" value="${esc(r.draft)}" autocorrect="off" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${q.type==='reading'||q.type==='dictate'?'填写假名':q.label==='助词填空'?'填写助词':'填写日语或假名'}" maxlength="150">`
  }
  function questionBody(q,r){
   let text='';
   if(q.type==='gap'||q.type==='reading')text=masked(q);
   if(q.base)text=jp(q.base,q.baseRuby);
-  if(q.show)text=jp(q.show,q.show===q.u.ja?q.u.ruby:null);
+  if(q.show)text=q.hideReading?'<span class="jp" lang="ja">'+esc(q.show)+'</span>':jp(q.show,q.show===q.u.ja?q.u.ruby:null);
   if(q.passage)text=q.passage.map(u=>q.gap&&u.id===q.gap.unitId?examSliceV29(u,0,q.gap.start)+'<span class="path-blank"></span>'+examSliceV29(u,q.gap.end,u.ja.length):jp(u.ja,u.ruby)).join('<br>');
   const prompt=q.t.kind==='phonetic'&&q.prompt.includes('鼻血')?'「'+examSliceV29(q.u,0,1)+'<span lang="ja">血</span>」的末尾怎么写？':studyProseV18(q.prompt);
   const label=`<div class="path-overline">${esc(q.label)}${r.i>=r.initial?' · 再练一次':''}</div><h2>${prompt}</h2>`;
-  const prev=q.type==='speak'?q.t.previous:null;const stimulus=`${prev?'<div class="path-example">'+sentence(prev)+listen(prev)+'</div>':''}${text?'<div class="path-ja">'+text+'</div>':''}${q.listen?'<div class="path-call">'+listen(q.u)+'</div>':''}${q.cue?'<p class="path-cue">'+esc(q.cue)+'</p>':''}`;
+  const prev=q.type==='speak'?q.t.previous:null;const stimulus=`${prev?'<div class="path-example">'+sentence(prev)+listen(prev)+Guide44.render(prev)+'</div>':''}${text?'<div class="path-ja">'+text+'</div>':''}${q.listen?'<div class="path-call">'+listen(q.u)+'</div>':''}${q.cue?'<p class="path-cue">'+esc(q.cue)+'</p>':''}`;
   const next=q.self?act('reveal','对照示范','','path-primary'):q.type==='choice'?'':act('check','检查答案','','path-primary',ready(q,r)?'':'disabled');
   const skip=q.self?'':act('skip','想不起来','','path-lite');
   const hint=q.hint?act('hint','看提示','','path-lite'):'';
@@ -273,11 +283,11 @@ const StudyV42=(()=>{
   const attempt=q.self?r.draft:rev.value;
   const compare=attempt&&(!rev.hit||q.self)?`<p class="path-own">${q.type==='write'?'我的表达':'我的答案'}　<span lang="ja">${esc(attempt)}</span></p>`:'';
   const target=q.type==='reading'?'<p class="path-answer-key">'+jp(q.reading.text,[{text:q.reading.text,reading:q.answer}])+'　'+esc(q.answer)+'</p>':q.t.kanaMode?'<p class="path-answer-key">'+q.t.kanaMode+'　'+jp(q.answer)+'</p>':!q.self&&q.answer!==q.u.ja&&q.answer!==q.u.zh?`<p class="path-answer-key">答案　${q.japanese?jp(q.answer,optionNodesV42(q.answer)):q.type==='gap'&&!q.useKana?examSliceV29(q.context||q.u,q.start,q.end):q.type==='dictate'?jp(q.answer):esc(q.answer)}</p>`:'';
-  const why=q.reason&&q.type!=='reading'&&q.reason!==q.u.zh?`<div class="path-explain">${studyProseV18(q.reason)}</div>`:'';
+  const why=q.t.kind!=='form'&&!q.t.k&&!q.t.w&&q.reason&&q.type!=='reading'&&q.reason!==q.u.zh?`<div class="path-explain">${studyProseV18(q.reason)}</div>`:'';
   const g=q.t.group;
   const text=r.i+1===r.queue.length?(counts(r)?(following(g,r)?.block===g.block?'下一轮 →':'完成本节 →'):'完成复习 →'):r.i+1===roundRange(g,r).end?'下一轮 →':'继续 →';
   const op=pending?act('hit','我能做到','','path-primary')+act('miss','还要再练','','path-secondary'):act('next',text,'','path-primary');
-  return `<section class="path-solution"><div class="path-overline ${pending?'':rev.hit?'right':'wrong'}" role="status">${result}</div>${compare}${target}${sentence(q.u)}<div class="path-tools">${listen(q.u)}${controls(q)}</div>${q.context?sentence(q.context)+listen(q.context):''}${q.t.k?.shapeNote?'<div>'+studyProseV18(q.t.k.shapeNote)+'</div>':why}${q.self?'<p class="path-tip">'+(q.type==='speak'?'核对用词、停顿和句尾。说法不同但意思自然，也可以通过。':'核对意思、助词和时态。表达自然即可。')+'</p>':''}<div class="path-call">${op}</div></section>`
+  return `<section class="path-solution"><div class="path-overline ${pending?'':rev.hit?'right':'wrong'}" role="status">${result}</div>${compare}${target}${sentence(q.u)}<div class="path-tools">${listen(q.u)}${controls(q)}</div>${q.context?inlineUnit(q.context):''}${why}${Guide44.render(q.u,{t:q.t,explanation:q.reason})}${(q.passage||[]).filter(v=>v.id!==q.u.id).map(v=>inlineUnit(v)).join('')}${q.self?'<p class="path-tip">'+(q.type==='speak'?'核对用词、停顿和句尾。说法不同但意思自然，也可以通过。':'核对意思、助词和时态。表达自然即可。')+'</p>':''}<div class="path-call">${op}</div></section>`
  }
  function completed(g,r){
   const s=g.s,usual=counts(r),scope=r.mode==='wrong'?r.scope:s.key,missed=misses(scope).length;
@@ -308,21 +318,22 @@ const StudyV42=(()=>{
   return `<section class="path-finish"><span class="path-stamp">✓</span><h2>${usual&&s.main&&!next&&!r.replay?'本册全部通关':heading}</h2><p>首答通过 ${total-errors} / ${total}${errors?'　重练通过 '+errors:''}</p>${hint}<div class="path-call">${take}${retry}${fix}</div></section>`
  }
  function run(g,r){
-  const study=r.phase==='learn'&&!r.done,q=r.done||study?null:resolve(r);if(q&&r.mode==='wrong')g=q.t.group;
+  const study=r.phase==='learn'&&!r.done,q=r.done||study?null:resolve(r);if(q&&r.mode==='wrong')g=q.t.nearest44||q.t.group;
   const s=g.s,l=s.lesson,range=r.done?null:roundRange(g,r);
   const start=study?range.from:range?.offset||0,total=r.done?1:(study?range.until:range.end)-start,index=r.i-start;
   current={g,r,q};
   const back=link(s.key+'/set/'+g.id,'← '+esc(s.main?'第 '+s.ordinal+' 关':'专项'),'path-back');
+  const batch=study&&g.items[range.from]?.kind==='word'&&g.items[range.until-1]?.kind==='word'&&range.until>range.from+1;
   const phase=r.mode==='wrong'?'错题':r.mode==='kanji'?'读音':study?'学习':'检测';
   const title=counts(r)?stepLabel(g)+(g.block.count>1&&!r.done?' · '+(g.offset+(r.round||0)+1)+' / '+g.block.count+' 轮':''):esc(g.name);
-  const caption=back+`<span>${title}</span>`+(r.done?'':`<small>${phase} ${index+1} / ${total}</small>`);
+  const caption=back+`<span>${title}</span>`+(r.done?'':`<small>${batch?'语汇 · '+total+' 词':phase+' '+(index+1)+' / '+total}</small>`);
   const trail=progress(r.done?1:index+(r.review?1:0),total);
   let html;
   if(r.done)html=completed(g,r);
   else if(study){
    const t=g.items[r.i];current.q={key:t.key,t,u:t.u,reason:P.explanation(t),answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0};
    const next=index+1===total?act('begin','开始检测 →','','path-primary'):act('next-card','下一张 →','','path-primary');
-   html=modelCard(t)+`<div class="path-call">${next}${index>0?act('prev-card','上一张','','path-lite'):''}</div>`
+   html=batch?'<section class="study-list">'+g.items.slice(range.from,range.until).map(x=>'<article>'+modelCard(x)+'</article>').join('')+'</section><div class="path-call">'+act('begin','开始检测 →','','path-primary')+'</div>':modelCard(t)+`<div class="path-call">${next}${index>0?act('prev-card','上一张','','path-lite'):''}</div>`
   }else html=r.review||r.reveal?solution(q,r):questionBody(q,r);
   const name=counts(r)&&!r.done?`<div class="path-topic">${esc(g.name)}</div>`:'';
   return board(l,s,caption)+`<div class="path-main path-run" data-study-phase="${r.done?'done':study?'study':r.review?'feedback':r.reveal?'compare':'quiz'}">${name}${trail}${html}</div>`
@@ -360,7 +371,8 @@ const StudyV42=(()=>{
   if(!current)return;
   const {g,r,q}=current;
   if(a==='save'||a==='note'){
-   const item=snapshot(q),id=item.id;
+   const key=b.closest?.('[data-card-key]')?.dataset?.cardKey,t=key&&P.bank.get(key);
+   const item=snapshot(t?{key,t,u:t.u,label:'学习卡',answer:t.u.ja,reason:P.explanation(t),prompt:'学习卡'}:q),id=item.id;
    if(a==='save'){addSaved({type:'exam',id,source:item.source,exam:item});b.textContent='已收藏';b.setAttribute('aria-pressed','true')}
    else{S.examItems??={};S.examItems[id]=item;save();openNotePanelV29(b,{book:book(),key:'exam:'+id,source:item.source,text:noteTextV9('exam',id)})}
    return
@@ -369,7 +381,7 @@ const StudyV42=(()=>{
   if(a==='hint'){b.textContent=q.hint;b.disabled=true;return}
   if(r.done)return;
   if(a==='next-card'||a==='prev-card'){const range=roundRange(g,r);r.i=Math.max(range.from,Math.min(range.until-1,r.i+(a==='next-card'?1:-1)))}
-  else if(a==='begin'&&r.phase==='learn'){const range=roundRange(g,r);if(r.i+1!==range.until)return;r.phase='quiz';r.i=range.offset}
+  else if(a==='begin'&&r.phase==='learn'){const range=roundRange(g,r);if(r.i+1!==range.until&&!g.items[range.from]?.w)return;r.phase='quiz';r.i=range.offset}
   else if(a==='pick-word'||a==='undo'){
    if(a==='pick-word'&&!r.picks.includes(+v))r.picks.push(+v);else if(a==='undo')r.picks.splice(+v,1);
    save();redraw(true);return
@@ -383,7 +395,15 @@ const StudyV42=(()=>{
   else if(a==='check'||a==='choose'||a==='skip'){
    if(a==='check'&&!ready(q,r))return;
    const val=a==='choose'?q.options[+v]:a==='skip'?'':q.type==='order'?r.picks.map(i=>q.chunks[i].text).join(''):r.draft;
-   check(r,q,val)
+   check(r,q,val);
+   if(a==='choose'&&r.review?.hit&&counts(r)&&(q.t.kind==='word'||q.paired)){
+    advance(g,r);
+    if(!r.done&&r.phase==='quiz'&&r.i<r.initial){
+     window.OfficialVoice?.stop?.();redraw(true);
+     const sc=document.querySelector('.path-question');if(sc?.getBoundingClientRect&&sc.getBoundingClientRect().top<0)window.scrollTo({top:0,behavior:'instant'});
+     return
+    }
+   }
   }else if(a==='next'&&r.review)advance(g,r);else return;
   save();
   if(r.done&&counts(r)){

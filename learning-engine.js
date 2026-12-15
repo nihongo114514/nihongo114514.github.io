@@ -119,6 +119,281 @@ const Path42=(()=>{
  const ranges={1:[0,20],2:[20,38],3:[38,71],4:[71,107]};
  const earlyNames=[[],['元音与清音','假名与单词','音拍与问候'],['な行到や行','词例与听辨','字形与跟读'],['清音与浊音','浊音词例','半浊音与表达'],['拗音与直音','长短音与促音','音拍与语调']];
  const names={beginner:['语汇与读音','语法与活用','课文与会话'],intermediate:['语汇与搭配','语法与接续','课文与理解','会话与运用'],advanced:['语汇与语境','句式与辨析','课文与精读','讨论与应答','论证与写作']};
+ let coverage44;
+
+ // Keep the legacy bank intact so saved cards and old deep links still resolve.
+ // Build the regular path by objective; a worksheet row is not a new objective.
+ function condense(b){
+  const beg=b==='beginner',stages=course.flatMap(l=>l.stages),raw=stages.flatMap(s=>s.items);
+  const old=S.study42,credited=new Set(),origin=new Map(),targets=new Map(),hits=new Map(),lex=new Map(),vocab=new Map(),vread=new Set(),covered=new Set();
+  const numberJa=digits=>{
+   const n=Number(digits);if(n>9999||digits[0]==='0')return digits;
+   const num='〇一二三四五六七八九',unit=['','十','百','千'];
+   return [...digits].map((v,i)=>{const place=digits.length-i-1;return +v?(+v===1&&place?'':num[v])+unit[place]:''}).join('')
+  };
+  const spelling=t=>plain(t.u.ja).replace(/\d+/g,numberJa);
+  const sound=v=>v.text+'|'+normJa(v.kana),wordID=t=>spelling(t)+'|'+normJa(t.u.kana),gramStage=l=>l.stages[beg&&l.id<5?2:1];
+  const pick=(s,t,goal,rank=2)=>{
+   if(targets.has(goal))return targets.get(goal);
+   t.goal=goal;t.rank=rank;s.plan.push(t);targets.set(goal,t);return t
+  };
+  const attach=(t,u)=>{
+   if(!t||!u||u.id===t.u.id)return;
+   t.also??=[];if(!t.also.some(v=>v.id===u.id))t.also.push(u)
+  };
+  const by=(a,fn)=>{const m=new Map();for(const t of a){const k=fn(t);if(!m.has(k))m.set(k,[]);m.get(k).push(t)}return m};
+  const distinctions=by(raw.filter(t=>t.w),wordID);
+  const wordKey=t=>{
+   const key=wordID(t),meanings=distinctions.get(key);
+   const isSense=meanings.some(x=>x.w.id!==t.w.id&&x.w.pos!==t.w.pos&&plain(x.u.ja)===plain(t.u.ja)&&x.u.zh!==t.u.zh);
+   return 'word|'+key+(isSense?'|'+t.w.pos:'')
+  };
+  const credit=k=>{if(!old?.mistakes||!(k in old.mistakes))credited.add(k)};
+  for(const s of stages){
+   s.plan=[];s.original=s.groups;s.groups=[];s.blocks=[];
+   for(const g of s.original){
+    const run=old?.runs?.[g.key];
+    if(old?.wins?.[g.key])for(const t of g.items)credit(t.key);
+    if(run?.queue){const end=run.phase==='learn'?(g.rounds?.[run.round]?.offset||0):run.i+Number(!!run.review?.hit);for(const k of run.queue.slice(0,end))credit(k)}
+    for(const t of g.items)origin.set(t,g)
+   }
+  }
+  for(const t of raw)if(t.w){
+   const k=wordKey(t),group=t.group;
+   if(credited.has(t.key))covered.add(k);
+   if(group.topic!=='语汇')continue;
+   const prev=vocab.get(k);
+   if(prev&&prev.w.id!==t.w.id){
+    if(!prev.means44)prev.means44=[];
+    if(!prev.means44.some(v=>v.id===t.w.id))prev.means44.push(t.w);
+    continue
+   }
+   if(!prev||t.w.lesson===group.s.lesson.id){if(prev?.means44)t.means44=prev.means44;vocab.set(k,t)}
+  }
+  for(const [id,t] of vocab){
+   const s=t.group.s,spell=wordID(t);
+   pick(s,t,id,1);
+   for(const v of readings(t.u))vread.add(sound(v));
+   if(!lex.has(spell))lex.set(spell,t);else t.senseOnly=true;
+   hits.set(plain(t.u.ja),(hits.get(plain(t.u.ja))||0)+1);
+  }
+  for(const t of vocab.values())if(hits.get(plain(t.u.ja))>1)t.ambiguous=true;
+  // The same case marker may perform quite different jobs.
+  function role(t){
+   const [at,p]=t.gap,ja=t.u.ja,left=ja.slice(0,at),right=ja.slice(at+p.length);
+   let offset=0;const part=t.u.parts?.find(x=>{offset+=x.chunk.length;return at<offset});
+   const tag=(part?.role||'')+' '+(part?.note||'');
+   const kinds={
+    'を':[/经过|离开|离开点|路径|移动路线|出发点/,/使役|使动/,/对象|宾语|客体/],
+    'に':[/时间|时刻|日期/,/地点|存在场所/,/移动|方向|目的地|到达/,/对象|接受者|对方|受益/,/目的|为的是/,/结果|变化|变成/,/频率|比例|分配/,/被动|施事/],
+    'で':[/手段|工具|材料|交通|方式|语言/,/原因|缘由/,/地点|场所/,/范围|之中/,/数量|合计|人数|合共/,/判断|连接/],
+    'から':[/起点|来源|开始/,/原因|理由/,/先后|之后/],
+    'と':[/引用|话语|内容|引语/,/共同|同伴|对方/,/并列|列举/,/条件|一旦/,/结果|变化/],
+    'は':[/对比|对照|比较/,/时间/,/地点/],'が':[/转折|铺垫|逆接/,/对象|能力|好恶/,/主体|主语|新信息/],
+    'の':[/名词化|代替|代词|省略/,/所属|归属|领属/,/修饰|限定/,/说明|解释/,/主语/],
+    'か':[/选择|或者/,/不定|不确定/,/疑问|提问/],'も':[/强调|数量/,/否定|全面/,/添加|也|同类/],
+    'まで':[/时间/,/地点/,/甚至/],'より':[/比较/,/起点/],'って':[/话题/,/引用/,/传闻/]
+   };
+   const shape=(p==='は'&&/[にでとへ]$/.test(left)?left.slice(-1)+'は':
+    p==='と'&&/^(言|考|思|聞|呼)/.test(right)?'引语':p==='に'&&/(時|分|日|曜日|年|月)$/.test(left)?'时点':
+    p==='の'&&/^で(す|は)/.test(right)?'说明':p==='が'&&/(です|ます|した)$/.test(left)?'接续':
+    p==='から'&&/て$/.test(left)?'先后':'');
+   return p+'|'+(shape||((kinds[p]||[]).findIndex(re=>re.test(tag))+1))
+  }
+  const usedGaps=new Set(),gapKey=(u,g)=>g&&plain(u.ja)+'|'+g[0]+'|'+g[1],partGoals=new Set();
+  const allParts=raw.filter(t=>t.kind==='particle'&&t.group.topic==='逐句助词');
+  const partByGap=new Map(allParts.map(t=>[gapKey(t.u,t.gap),role(t)]));
+  const productions=new Set(),passages=new Set(),knownTitles=new Map(),normalizeTitle=x=>x.replace(/[～〜…・\s]/g,'');
+  for(const s of stages){
+   const l=s.lesson,rows=s.items.filter(t=>t.group.topic!=='综合');
+   for(const t of rows){
+    if(t.kind==='kana')pick(s,t,'kana|'+t.k.hira,1);
+    if(t.kind==='phonetic')pick(s,t,'sound|'+t.c.prompt,1);
+    if(t.kind==='curated'){
+     pick(s,t,'applied|'+t.c.id,3);
+     const gap=t.c.gap;if(gap)usedGaps.add(gapKey(t.u,[gap.start,t.u.ja.slice(gap.start,gap.end)]))
+    }
+    if(t.kind==='task'&&s.items.find(x=>x.group.id===2&&x.kind==='write')?.u.id!==t.u.id)pick(s,t,'task|'+t.u.id,6);
+    if(t.group.id===2&&['speak','write'].includes(t.kind)){
+     if(productions.has(t.kind+t.u.ja)){
+      const alt=rows.find(x=>x.kind===t.kind&&!productions.has(t.kind+x.u.ja))||rows.find(x=>x.u.ja.length>6&&!productions.has(t.kind+x.u.ja));
+      if(alt){t.u=alt.u;t.tip=alt.tip;t.previous=alt.previous}
+     }
+     productions.add(t.kind+t.u.ja);pick(s,t,t.kind+'|'+s.key,t.kind==='speak'?8:9)
+    }
+   }
+   for(const [g,items] of by(rows.filter(t=>t.kind==='grammar'),t=>t.g)){
+    const gap=t=>extra().gaps[t.u.id],t=items.find(t=>gap(t)&&!usedGaps.has(gapKey(t.u,gap(t))))||items[0];
+    const k=gapKey(t.u,gap(t));let current=k&&targets.get('grammar|'+k);
+    if(!current){
+     current=pick(s,t,'grammar|'+(k||t.u.id),1);
+     if(k){if(usedGaps.has(k))t.changeSkill=true;usedGaps.add(k);if(partByGap.has(k))partGoals.add(partByGap.get(k))}
+    }else (current.points??=[]).push(g);
+    knownTitles.set(normalizeTitle(g.title),current);
+    for(const z of items)attach(current,z.u);
+   }
+   for(const [kind,items] of by(rows.filter(t=>['body','dialogue','extension'].includes(t.kind)),t=>t.kind)){
+    // Consecutive lines remain in their original order, including stage directions.
+    for(let at=0;at<items.length;){
+     let end=at,chars=0;
+     while(end<items.length&&end-at<6&&(end===at||chars+items[end].u.ja.length<=165)){chars+=items[end].u.ja.length;end++}
+     const part=items.slice(at,end),fresh=t=>!passages.has(t.u.ja)&&!l.grammar.some(g=>g.examples.some(v=>v.ja===t.u.ja));
+     const target=part.find(t=>t.u.ja.length>=7&&fresh(t)&&!/heading|stage|credit/.test(t.u.kind))||part.find(fresh)||part[0];
+     if(!fresh(target))target.contextOnly=true;
+     passages.add(target.u.ja);target.neighbors=part;
+     target.passage44=part.map(t=>t.u);
+     pick(s,target,'passage|'+part[0].u.id,1);at=end
+    }
+   }
+  }
+  for(const t of allParts){
+   const roleKey=role(t),k=gapKey(t.u,t.gap);
+   if(usedGaps.has(k)||partGoals.has(roleKey))continue;
+   usedGaps.add(k);partGoals.add(roleKey);
+   pick(t.group.s,t,'particle|'+roleKey,4)
+  }
+  const move=(s,t,goal,rank)=>{
+   const copy={...t,key:s.key+'/x44/'+s.plan.length,group:null};
+   if(targets.has(goal))return targets.get(goal);
+   bank.set(copy.key,copy);return pick(s,copy,goal,rank)
+  };
+  // Group productive changes by ending and irregularity, not by every verb in a table.
+  const labels={'否定':7,'过去肯定':7,'过去否定':13,'连接':8,'修饰动词':8,'ます形':9,'て形':11,'た形':12,'ない形':13,'ば形':14,'假定':14,'意向形':17};
+  const formKey=t=>{
+   const base=t.base,type=t.pos==='动词'?(D.vocab.find(w=>w.word===base&&w.studyForms)?.studyOrigin?.kind||t.pos):t.pos,label=t.u.label.replace('意向／推量形','意向形').replace('普通过去否定','过去否定');
+   const cls=type.includes('五段')?(base==='行く'&&/て形|た形/.test(label)||base==='ある'&&/ない|否定/.test(label)?base:
+     /て形|た形|ない形/.test(label)?base.at(-1):'五段'):type.includes('形容')&&base==='いい'?base:type;
+   return cls+'|'+label
+  };
+  if(beg){
+   for(const t of raw.filter(t=>t.kind==='form')){
+    const early=t.pos.includes('形容')&&t.u.label==='过去否定';
+    const lesson=t.group.topic==='老师讲义'?(early?7:labels[t.u.label]):t.group.s.lesson.id;
+    if(!lesson)continue;
+    const k='change|'+formKey(t);if(targets.has(k))continue;
+    if(lesson===t.group.s.lesson.id)pick(t.group.s,t,k,2);
+    else if(!raw.some(x=>x.kind==='form'&&x.group.s.lesson.id===lesson&&formKey(x)===formKey(t)))move(gramStage(course[lesson-1]),t,k,2)
+   }
+  }
+  const toStage=(n,i=1)=>course[Math.min(n,course.length)-1].stages[i];
+  const coveredExample=new Map(stages.flatMap(s=>s.plan.filter(t=>['grammar','body','dialogue','extension'].includes(t.kind)).map(t=>[t.u.ja+'|'+t.u.zh,t]))),refCovered=new Map(),numbers=new Map(lex);
+  if(beg){
+   const src=lessons.get('forms').stages[0].items;
+   const where={'礼貌否定':10,'礼貌过去':10,'礼貌过去否定':10,'普通过去否定':13,'たら形':16,'命令形':17,'禁止':17,'意向／推量形':17,'礼貌意向':17,'可能形':27,'受身形':21,'使役形':24,'使役受身形':25};
+   for(const t of src){
+    const n=where[t.u.label];
+    if(!n||t.pos!=='动词')continue;
+    move(toStage(n),t,'change|'+formKey(t),2)
+   }
+  }
+  function numKey(e,u){
+   const id=e.id.slice(4),x=u.ja,k=u.kana;
+   if(id==='cardinal')return x.length===1?x:x==='百'||x==='十一'||x==='二十'||x==='二十一'?x:'二十一';
+   if(id==='variants'||id==='weekday'||id==='native'||id==='relative-time'||id==='month')return k;
+   if(id==='hundred-thousand')return /[っびぜ]/.test(k)?k:x.endsWith('百')?'百':'千';
+   if(id==='date'||id==='day-duration')return /^(?:一|二|三|四|五|六|七|八|九|十|十四|二十|二十四)日/.test(x)?k:'常规';
+   if(/^(clock|hour-duration|ordinal|ranking|counter-|second)/.test(id)&&!id.endsWith('choice')){
+    if(x.includes('何'))return '疑问';
+    if(/^(?:一人|二人|二十歳|一歳|四人|[四七九]時|四年|四月|一日)/.test(x))return k;
+    if(/っ/.test(k))return '促音'+k.slice(k.indexOf('っ')+1);
+    if(/[ぼびばがぞぜぷぽぱ]/.test(k))return k.replace(/^(さん|よん|ご|なな|はち|きゅう|じゅう)/,'');
+    return u.label||'规则'
+   }
+   if(id==='telephone'&&x.length===1)return /[〇零四七九]/.test(x)?x:'逐位';
+   return u.label&&e.forms.filter(f=>f.label===u.label).length>5?u.label:x
+  }
+  for(const m of more)if(m.id.startsWith('ref-')){
+   const cat=m.id.slice(4);
+   const focus=beg||cat.startsWith('advanced-')||['academic-expression','reading-links','everyday-links','colloquial'].includes(cat);
+   const shared=!focus;
+   const all=by(m.stages[0].items,t=>t.g);let j=0;
+   for(const [e,ts] of all){
+    let n=beg?(refLessons[cat]?.[j]||Math.floor(j*21/all.size)+10):1+Math.floor(j*course.length/all.size);
+    if(beg&&cat==='numbers'&&j>=20)n=j<22?6:7+Math.floor((j-22)*24/(all.size-22));
+    j++;
+    const target=knownTitles.get(normalizeTitle(e.title));
+    const lesson=target?.group?.s.lesson.id||n;
+    const s=toStage(lesson,cat==='academic-expression'?4:cat==='reading-links'?2:cat==='colloquial'&&!beg?3:1);
+    const group=ts.filter(t=>t.kind==='table'),samples=ts.filter(t=>t.kind==='ref');
+    if(!shared&&cat==='numbers'&&group.length){
+     for(const [variant,list] of by(group,t=>numKey(e,t.u))){
+      const row=list[0],same=numbers.get(wordID(row));
+      const dest=same||move(s,row,'number|'+e.id+'|'+variant,5);
+      numbers.set(wordID(row),dest);if(same)(same.related44??=[]).push(e);
+      refCovered.set(e.id,dest);
+      if(!same){dest.numeric=true;dest.ambiguous=e.forms.some(v=>v.ja===row.u.ja&&v.kana!==row.u.kana)}
+      if(list.length>1&&!dest.variants44)dest.variants44=list.map(t=>t.u)
+     }
+    }else if(target){refCovered.set(e.id,target)}
+    else if(samples.length||group.length){
+     const pool=!shared&&group.length&&['particles','modality','aspect','clauses','giving-honorifics','discourse','adjectives','words'].includes(cat)?[...by(group,t=>t.u.label).values()].map(a=>a[0]):[samples[0]||group[0]];
+     for(const row of pool){
+      const id='use|'+e.id+'|'+(row.u.label||''),repeat=coveredExample.get(row.u.ja+'|'+row.u.zh)||numbers.get(wordID(row));
+      const dest=repeat||move(s,row,id,5);refCovered.set(e.id,dest);
+      if(repeat)(repeat.related44??=[]).push(e);coveredExample.set(row.u.ja+'|'+row.u.zh,dest)
+     }
+    }
+   }
+  }
+  // Only new readings that aren't already checked by a word get a separate prompt.
+  // Don't turn two adjacent, already known kanji words into a spurious third word.
+  function composed(v){
+   const a=v.text,k=normJa(v.kana),dp=Array.from({length:a.length+1},()=>new Set());dp[0].add(0);
+   for(let i=0;i<a.length;i++)for(const p of dp[i])for(let j=i+1;j<=a.length;j++)
+    for(let z=p+1;z<=k.length;z++)if(vread.has(a.slice(i,j)+'|'+k.slice(p,z)))dp[j].add(z);
+   return dp[a.length].has(k.length)
+  }
+  const cross=new Map(),sampleRead=new Set();
+  for(const s of stages)for(const t of s.plan){
+   if(t.numeric)for(const v of readings(t.u))vread.add(sound(v));
+   if(t.kind==='word'||t.k)continue;
+   for(const u of [...(t.passage44||[t.u]),...(t.also||[]),...(t.units||[])])if(!cross.has(u.id))cross.set(u.id,{s,t,u})
+  }
+  const readings44=new Map();
+  for(const {s,t,u} of cross.values()){
+   for(const [i,v] of readings(u).entries()){
+    const key=sound(v);if(vread.has(key)||sampleRead.has(key)||composed(v))continue;
+    sampleRead.add(key);
+    if(t.u===u&&t.kind!=='speak'&&t.kind!=='write'){
+     (t.testRead??=[]).push(i);readings44.set(key,t.key+'~'+i);
+    }else{
+     const x=move(s,{u,kind:'reading44',readingIndex:i},'reading|'+key,7);readings44.set(key,x.key)
+    }
+   }
+  }
+  const readIDs=new Set(stages.flatMap(s=>s.plan.flatMap(t=>[...(t.passage44||[]),...(t.g?[t.u,...(t.also||[])]:[])].map(x=>x.id))));
+  for(const s of stages){
+   s.readIDs=readIDs;
+   const rows=s.plan.sort((a,b)=>a.rank-b.rank),oldGroups=s.original;
+   // Credits are frozen at migration. Replaying never loses the rest of a section.
+   const active=rows.filter(t=>!credited.has(t.key)&&!covered.has(t.goal));
+   const items=rows,done=new Set(rows.filter(t=>!active.includes(t)));
+   const size=Math.ceil(items.length/Math.ceil(items.length/44));
+   s.items=items;
+   for(let at=0;at<items.length;at+=size){
+    const batch=items.slice(at,at+size),no=s.groups.length+1,id='p'+no,key=s.key+'/'+id;
+    const g={s,name:s.name,topic:s.name,key,id,part:no,step:no,offset:0,items:batch};
+    g.block={title:s.name,no,groups:[g],count:rounds(g).length};
+    for(const t of batch)t.group=g;
+    s.groups.push(g);s.blocks.push(g.block);sections.set(key,g);
+    if(old&&batch.every(t=>done.has(t)))old.wins[key]||=1;
+    if(old&&!old.wins[key]&&batch.some(t=>done.has(t))){
+     g.fullItems=batch;g.fullRounds=g.rounds;g.items=batch.filter(t=>!done.has(t));delete g.rounds;g.block.count=rounds(g).length
+    }
+   }
+   for(const group of oldGroups){
+    const rep=group.items.find(t=>t.group?.s===s&&s.groups.includes(t.group));
+    for(const t of group.items)if(!t.goal)t.nearest44=rep?.group||s.groups[0];
+    sections.set(group.key,rep?.group||s.groups[0]);
+   }
+  }
+  if(old){
+   const legacy=old.resume43||old.last,group=sections.get(legacy);
+   if(group&&group.key!==legacy&&!old.wins[group.key])old.resume43=group.key
+  }
+  return {targets,lex,vocab,readings:readings44,refCovered,partGoals,credited,covered}
+ }
+
  function init(){
   if(course.length)return;
   const b=aBook(),ext=extra(),beg=b==='beginner',adv=b==='advanced',R=ref(),curated=window.STUDY_EXAM_CURATED[b];
@@ -266,6 +541,7 @@ const Path42=(()=>{
   const extraWords=D.vocab.filter(w=>!w.lessons.length);
   for(const pos of new Set(extraWords.map(w=>w.pos)))add(supplement,pos,extraWords.filter(w=>w.pos===pos).map(word),7,'语汇');
   for(const s of byKey.values())arrange(s);
+  coverage44=condense(b);
  }
  // Stable IDs link to existing notes, missed questions and saved attempts.
  // Order lessons independently of those IDs. The mixed review comes last.
@@ -328,49 +604,27 @@ const Path42=(()=>{
   for(const t of items){
    if(!readingOnly)list.push(t.key);
    for(const [i,v] of readings(t.u).entries()){
+    if(!readingOnly&&(!t.goal||!t.testRead?.includes(i)))continue;
     const k=v.text+' '+v.kana;if(seen.has(k))continue;seen.add(k);list.push(t.key+'~'+i);
    }
   }
   return list
  }
- // Use the complete original queue. Alternate short study and quiz rounds at
- // card boundaries, keeping each reading with the example just studied.
+ // A round can finish only after its selected readings are checked.
  function rounds(g){
   if(g.rounds)return g.rounds;
   const result=[],keys=queue(g.items),starts=keys.reduce((a,k,i)=>{if(!k.includes('~'))a.push(i);return a},[]);
   starts.push(keys.length);
   for(let from=0;from<g.items.length;){
    let until=from+1;
-   while(until<g.items.length&&starts[until+1]-starts[from]<=12)until++;
+   while(until<g.items.length&&starts[until+1]-starts[from]<=(g.items[from].w?8:6)&&!!g.items[from].w===!!g.items[until].w)until++;
    result.push({from,until,offset:starts[from],end:starts[until]});
    from=until;
   }
   return g.rounds=result;
  }
- function rule(t){
-  const f=t.u.label,b=t.base,p=t.pos,end=b.at(-1);
-  const meanings={'ます形':'礼貌地叙述现在、习惯或将来的动作。','て形':'可连接下一个动作，或接「ください」提出请求。','た形':'表示过去或已经完成的动作。','ない形':'表示现在或将来不做某事。','过去否定':'表示过去没有做或当时并非如此。','ば形':'提出假设条件。','意向形':'可表达自己的意愿，也可用于提议。','否定':'表示性质或状态不成立。','过去肯定':'表示过去具有这种性质。','连接':'连接后面的描述。','假定':'表示“如果……”。','修饰动词':'用来说明动作的方式或结果。'};
-  let note=meanings[f]||t.u.zh||'',change='';
-  if(p==='动词'&&['て形','た形','ない形','ば形','ます形','普通过去否定'].includes(f)&&!['する','来る'].includes(b))return rule({...t,pos:['食べる','見る'].includes(b)?'一段动词':'五段动词'});
-  if(p.includes('い形容')){
-   const base=b==='いい'?'「いい」变化时从「よい」出发，':'';
-   const x={'否定':'くない','普通否定':'くない','过去肯定':'かった','普通过去':'かった','过去否定':'くなかった','普通过去否定':'くなかった','连接':'くて','假定':'ければ','修饰动词':'く'}[f];
-   if(x)change=base+'把末尾的「い」换成「'+x+'」。';
-  }else if(p.includes('な形容')||p==='名词谓语'){
-   change='词干保留，语尾按肯否、时态和礼貌程度变化。';
-  }else if(b==='来る'||b==='する')change=b==='来る'?'「来る」是不规则动词。留意「きます、きて、きた」「こない、こよう」和「くれば」三组读法。':'「する」是不规则动词。常用「します、して、した、しない」，条件形为「すれば」，意向形为「しよう」。';
-  else if(b==='ある'&&f.includes('ない')||b==='ある'&&f.includes('过去否定'))change='表示存在的「ある」普通否定直接用「ない」，过去否定用「なかった」。';
-  else if(p.includes('一段')&&b!==t.u.ja)change='一段动词去掉词尾「る」，接「'+t.u.ja.slice(b.length-1)+'」。';
-  else if(p.includes('五段')){
-   if(['て形','た形'].includes(f)){
-    change=b==='行く'?'「行く」是例外，读作「行って・行った」，用促音。':b==='問う'?'「問う」保留「う」，读作「問うて・問うた」。':'うつる'.includes(end)?'う・つ・る 结尾发生促音便，变成「って・った」。':'むぶぬ'.includes(end)?'む・ぶ・ぬ 结尾发生拨音便，变成「んで・んだ」。':end==='す'?'す 结尾变成「して・した」。':end==='ぐ'?'ぐ 结尾发生イ音便，后续浊化为「いで・いだ」。':'く 结尾发生イ音便，变成「いて・いた」。';
-   }else if(f==='ない形'||f==='过去否定'||f==='普通过去否定')change=(end==='う'?'词尾「う」改成「わ」':'把词尾改为同行的あ段音')+'，再接「'+(f==='ない形'?'ない':'なかった')+'」。';
-   else change=({'ます形':'把词尾改为同行的い段音，再接「ます」。','ば形':'把词尾改为同行的え段音，再接「ば」。','意向形':'把词尾改为同行的お段音，再接「う」。'})[f]||'';
-  }
-  return change+note;
- }
  function explanation(t){
-  if(t.kind==='form')return rule(t);
+  if(t.kind==='form')return Guide44.text(t.u);
   if(t.kind==='kana')return t.k.shapeNote||t.u.zh;
   if(t.kind==='word')return t.w.studyOrigin?.kind||t.w.pos;
   return t.c?.explanation||t.g?.explanation||t.g?.summary||t.tip||t.u.tip||t.u.note||'';
@@ -418,7 +672,7 @@ const Path42=(()=>{
   return {...q,type:'gap',start,end,answer,accepted,label,cue:u.zh,prompt:'按原句补全空格',useKana,reason:tip||q.reason||[matchPart?.note,notes[answer]].filter(Boolean).join(' '),text};
  }
  function question(key,seed=0){
-  const [path,ri]=key.split('~'),t=bank.get(path);if(!t)return;
+  const [path,suffix]=key.split('~'),t=bank.get(path);if(!t)return;const ri=suffix??t.readingIndex;
   const u=t.u,f=random(key+'|'+seed),reason=explanation(t),q={key,t,u,reason},canHear=!!window.OfficialVoice?.clip(u.id)?.clipUrl,alt=(+path.split('/').at(-1)+seed)%5;
   if(ri!=null){
    const v=readings(u)[+ri];if(!v)return;
@@ -436,6 +690,9 @@ const Path42=(()=>{
    const ambiguous={'じ':['じ','ぢ'],'ぢ':['ぢ','じ'],'ず':['ず','づ'],'づ':['づ','ず'],'お':['お','を'],'を':['を','お']};
    return {...q,type:'dictate',label:'假名听写',listen:true,prompt:'写出听到的平假名',answer:t.k.hira,accepted:ambiguous[t.k.hira]||[t.k.hira]}
   }
+  if(t.kind==='kana'&&t.goal&&canHear&&t.k.hira.length===1&&alt===4&&!/[じぢずづおを]/.test(t.k.hira)){
+   return {...q,type:'dictate',label:'假名听写',listen:true,prompt:'写出听到的平假名',answer:t.k.hira,accepted:[t.k.hira]}
+  }
   if(t.kind==='kana'){
    const k=t.k,listen=canHear&&alt%2===0,toKata=alt!==3,field=toKata?'kata':'hira';
    const options=[k[field],...shuffled(kana().filter(x=>x.hira!==k.hira&&kanaRomanV10(x.hira)!==kanaRomanV10(k.hira)&&!(['お','を'].includes(k.hira)&&['お','を'].includes(x.hira))&&x.hira.length===k.hira.length),f).slice(0,3).map(x=>x[field])];
@@ -445,6 +702,31 @@ const Path42=(()=>{
    const stem=t.pos.includes('形容')||t.pos==='名词谓语',free=t.u.label==='名词修饰';
    return {...q,type:'form',prompt:'写出「'+u.label+'」'+(free?'，修饰「'+u.ja.slice(t.base.length+Number(!t.pos.includes('い形容')))+'」':''),label:!stem&&['て形','た形'].includes(u.label)?'音便与活用':/否定|ない形|肯定/.test(u.label)?'时态与肯否':'词形变化',base:t.base,baseRuby:t.baseRuby,cue:t.zh,answer:u.ja,accepted:[u.ja,u.kana],reason}
   }
+  if((t.kind==='word'&&t.goal&&kanji.test(u.ja)&&!t.senseOnly) || t.numeric){
+   const display=v=>v.kana+'　'+v.zh,answer=display(u),options=[answer];
+   const altReadings=t.ambiguous?new Set(D.vocab.filter(w=>w.word===u.ja).map(w=>normJa(w.kana))):null;
+   const source=t.numeric?t.g.forms:t.group.s.items.filter(x=>x.w).map(x=>x.u);
+   const match=(a,b)=>a.split(/[；，。、,（]/)[0]===b.split(/[；，。、,（]/)[0];
+   for(const pool of [source,D.vocab])for(let n=0;n<60&&options.length<4;n++){
+    const o=pool[Math.floor(f()*pool.length)];if(!o)continue;
+    const v=o.word?{ja:o.word,kana:o.kana,zh:o.meaning}:o;
+    if(!v.kana||!v.zh||v.ja===u.ja||v.kana===u.kana||t.ambiguous&&altReadings.has(normJa(v.kana))||match(v.zh,u.zh)||options.includes(display(v))||v.zh.length>75)continue;
+    options.push(display(v))
+   }
+   const hint=t.numeric?t.g.title.split('：')[0]:t.ambiguous?t.w.pos:'';
+   // Include a competing reading and a competing definition so the two parts
+   // of a word cannot be passed routinely by reading just one column.
+   if(options.length===4&&kanji.test(u.ja)){
+    const candidates=options.slice(1).map(v=>v.split('　'));
+    const other=candidates.find(([k,z])=>k!==u.kana&&z!==u.zh&&!match(z,u.zh));
+    if(other){
+     const [k,z]=other;
+     options.splice(1,3,k+'　'+u.zh,u.kana+'　'+z,k+'　'+z)
+    }
+   }
+   return {...q,type:'choice',label:'读音与词义',prompt:'选出读音和意思',show:u.ja,hideReading:true,cue:hint,paired:true,options:shuffled(options,f),answer}
+  }
+  if(t.senseOnly)return {...q,type:'choice',label:'一词多义',prompt:'在这里表示什么意思？',show:u.ja,cue:t.w.pos,options:choices(t,'zh',f),answer:u.zh};
   if(t.kind==='word'){
    const w=t.w,raw=w.examGapsV35?.map(([id,i,j])=>[unitIndex.get(id),i,j]).filter(([e,i,z])=>e&&i>=0&&z<=e.ja.length&&plain(e.ja)!==plain(e.ja.slice(i,z))&&plain(e.ja.slice(i,z))===plain(w.word));
    if(alt===2&&raw?.length){
@@ -459,15 +741,15 @@ const Path42=(()=>{
    return {...q,type:'choice',label:listen?'听音辨义':'词义辨析',listen,prompt:listen?'听录音，选择词义':'选择对应的中文意思',show:listen?'':u.ja,options:choices(t,'zh',f),answer:u.zh};
   }
   const gap=t.gap||extra().gaps[u.id];
-  if(gap&&['task','particle','grammar'].includes(t.kind)){
+  if(gap&&!t.changeSkill&&['task','particle','grammar'].includes(t.kind)){
    const useKana=t.kind==='task'&&t.group.s.lesson.id<5&&aBook()==='beginner';
    return gapQ(q,u,gap,useKana?'假名填空':t.kind==='particle'||partKind(gap[1])?'助词填空':'句型填空','',useKana);
   }
-  if(alt===0||alt===3){
+  if(!t.contextOnly&&(t.changeSkill||alt===0||alt===3)){
    const ordered=chunkQ(u,q,f);if(ordered)return ordered;
   }
   const parts=extra().particles[u.id];
-  if(parts?.length&&(alt===1||alt===4))return gapQ(q,u,parts[Math.floor(f()*parts.length)],'助词填空');
+  if(!t.goal&&parts?.length&&(alt===1||alt===4))return gapQ(q,u,parts[Math.floor(f()*parts.length)],'助词填空');
   const listen=canHear&&alt===2;
   return {...q,type:'choice',label:listen?'听力理解':t.kind==='table'?'用法辨析':'句意理解',listen,prompt:listen?'听后选择正确的意思':'选择对应的意思',show:listen?'':u.ja,options:choices(t,'zh',f),answer:u.zh}
  }
@@ -483,5 +765,5 @@ const Path42=(()=>{
   }
   return ExamEngineV29.correct({accepted:q.accepted||[q.answer]},value);
  }
- return {init,course,more,byKey,bank,sections,lessons,queue,rounds,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
+ return {init,get coverage(){return coverage44},course,more,byKey,bank,sections,lessons,queue,rounds,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
 })();
