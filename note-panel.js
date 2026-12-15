@@ -37,7 +37,7 @@ document.addEventListener('click',e=>{
   openNotePanelV29(t,{book,key,source,text:key.startsWith('lesson:')?state.notes?.[key.slice(7)]||'':state.itemNotes?.[key]?.text||''});
  }
 });
-document.addEventListener('pointerdown',e=>{if(notePanelV29&&!notePanelV29.contains(e.target)&&!e.target.closest('[data-action="item-note"],[data-action="exam-note"],[data-action="edit-global-note"],[data-action="saved-note"]'))closeNotePanelV29()});
+document.addEventListener('pointerdown',e=>{if(notePanelV29&&!notePanelV29.contains(e.target)&&!e.target.closest('[data-action="item-note"],[data-study="note"],[data-action="exam-note"],[data-action="edit-global-note"],[data-action="saved-note"]'))closeNotePanelV29()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&notePanelV29){e.preventDefault();e.stopImmediatePropagation();closeNotePanelV29()}},true);
 function scheduleNotePanelV35(){if(notePanelV29&&!notePanelFrameV29)notePanelFrameV29=requestAnimationFrame(()=>{notePanelFrameV29=0;placeNotePanelV29()})}
 for(const event of ['scroll','resize']){window.addEventListener(event,scheduleNotePanelV35,{capture:true,passive:true});window.visualViewport?.addEventListener(event,scheduleNotePanelV35,{passive:true})}

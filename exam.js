@@ -42,7 +42,7 @@ function examViewV29(mode,id){
 function examSnapshotV29(q){return {...q,units:examUnitsV29(q),wordSnapshot:examWordV29(q)}}
 function examFindV29(id){return S.examPaper?.questions.find(q=>q.id===id)||S.examItems?.[id]||S.wrong.find(x=>x.type==='exam'&&x.id===id)?.exam}
 function examOpenNoteV29(q){S.examItems??={};S.examItems[q.id]=examSnapshotV29(q);save();openNotePanelV29(document.querySelector('[data-action="exam-note"][data-question-id="'+CSS.escape(q.id)+'"]'),{book:window.BOOK_ID,key:'exam:'+q.id,source:q.source,text:noteTextV9('exam',q.id)})}
-function notebookExamV29(book,q){return q?`<div class="notebook-study"><h2 class="notebook-title">${esc(q.prompt)}</h2>${examPromptBodyV29(q,book,true)}${examReviewHTMLV29(q,book)}</div>`:''}
+function notebookExamV29(book,q){if(q?.study42)return StudyV42.notebook(book,q);return q?`<div class="notebook-study"><h2 class="notebook-title">${esc(q.prompt)}</h2>${examPromptBodyV29(q,book,true)}${examReviewHTMLV29(q,book)}</div>`:''}
 function updateExamProgressV29(){const p=S.examPaper;if(!p)return;const el=document.querySelector('#exam-progress');if(el)el.textContent='已答 '+p.questions.filter(q=>ExamEngineV29.answered(q,p.answers[q.id])).length+' / '+p.questions.length}
 document.addEventListener('submit',event=>{
  if(event.target.id==='exam-config'){

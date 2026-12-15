@@ -31,7 +31,19 @@ function playbackRateSelectV9(){const rate=window.OfficialVoice?.getRate()||1;re
  function tick(){if(!unit||!playing)return;if(mode==='native'&&!unit.physical&&!loading&&audio.currentTime>=unit.end){position=unit.total;playing=false;stopSources();emit();return}emit();raf=requestAnimationFrame(tick)}
  function startTick(){cancelAnimationFrame(raf);raf=requestAnimationFrame(tick)}
  function scheduleNativeEnd(token){clearTimeout(endTimer);endTimer=0;if(!unit||mode!=='native'||unit.physical||!playing||loading)return;const remaining=Math.max(0,unit.end-audio.currentTime);endTimer=setTimeout(()=>{if(token!==serial||!playing||mode!=='native')return;if(audio.currentTime>=unit.end-.015){position=unit.total;playing=false;stopSources();emit()}else scheduleNativeEnd(token)},Math.max(10,remaining/rate*1000+10))}
- function cacheAudio(url){const message={type:'CACHE_AUDIO',url:new URL(url,location.href).href};if(navigator.serviceWorker?.controller)navigator.serviceWorker.controller.postMessage(message)}
+ const packs42=new Map();
+ async function lessonSound(url){
+  const [no,key]=url.slice(8).split('/');
+  if(!packs42.has(no)){
+   const file='study-sound-'+no.padStart(2,'0')+'.json?v=42';
+   const pack=fetch(file).then(r=>{if(!r.ok)throw Error('Sound file');return r.json()});
+   packs42.set(no,pack);if(packs42.size>5)packs42.delete(packs42.keys().next().value);
+  }
+  let bytes;try{bytes=(await packs42.get(no))[key]}catch(e){packs42.delete(no);throw e}
+  if(!bytes)throw Error('Sound missing');
+  return 'data:audio/mpeg;base64,'+bytes
+ }
+ function cacheAudio(url){if(url.startsWith('data:'))return;const message={type:'CACHE_AUDIO',url:new URL(url,location.href).href};if(navigator.serviceWorker?.controller)navigator.serviceWorker.controller.postMessage(message)}
  function finish(){clearTimeout(endTimer);endTimer=0;position=unit?.total||0;playing=false;loading=false;cancelAnimationFrame(raf);dspSource=null;emit()}
  function stop(){serial++;position=0;playing=false;loading=false;stopSources();unit=null;child=null;lastHighlight='';emit()}
  function fail(error){if(error?.name==='AbortError')return;playing=false;loading=false;stopSources();emit();console.warn('Audio playback:',error?.message||error);document.dispatchEvent(new CustomEvent('official-audio-error',{detail:'暂时无法播放，请重试。'}))}
@@ -60,7 +72,14 @@ function playbackRateSelectV9(){const rate=window.OfficialVoice?.getRate()||1;re
  async function startAt(offset=position){
   const token=++serial;stopSources();position=Math.max(0,Math.min(unit.total,offset));playing=true;loading=true;child=null;emit();
   try{
-   if(rate<=.5&&!unit.physical&&(unit.sequence=sequenceFor(unit))){mode='sequence';await resumeContext();await playSequence(token)}
+   if(unit.url.startsWith('voice42:')){
+    unit.packed=true;
+    await resumeContext();const resolved=await lessonSound(unit.url);if(token!==serial||!unit)return;unit.url=resolved;
+   }
+   if(unit.packed&&rate===1){
+    mode='dsp';const raw=await decoded(unit.url);if(token!==serial||!playing)return;
+    const buffer=audioContext().createBuffer(1,raw.pcm.length,raw.sampleRate);buffer.copyToChannel(raw.pcm,0);unit.total=buffer.duration;launchBuffer(buffer,position,token,finish);
+   }else if(rate<=.5&&!unit.physical&&(unit.sequence=sequenceFor(unit))){mode='sequence';await resumeContext();await playSequence(token)}
    else if(rate!==1&&unit.physical&&unit.total<=30){mode='dsp';await resumeContext();const result=await processed(unit.url,rate);if(token!==serial||!playing)return;unit.total=result.duration;launchBuffer(result.buffer,position,token,finish)}
    else{mode='native';await startNative(unit.url,position,unit.physical,token)}
   }catch(error){if(token===serial)fail(error)}

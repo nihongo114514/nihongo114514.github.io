@@ -55,7 +55,7 @@ function ensureNotebookBookV9(book){
  const work=(async()=>{
   const [data,audio,extra,reference]=await Promise.all([fetchBookJSONV9(book,'data'),fetchBookJSONV9(book,'audio'),fetchBookJSONV9(book,'audio-extra'),fetchBookJSONV9(book,'reference')]);
   for(const key of ['tracks','clips','byText'])Object.assign(audio[key],extra[key]);
-  applyFormulaReadingsV15(data);applyFormulaReadingsV15(reference);applyStudyQualityV35(data,reference,book);notebookBooksV9.set(book,data);notebookReferencesV9.set(book,reference);applyVocabularyAudioV39(book,audio);window.OfficialVoice.registerBook(book,audio);
+  applyFormulaReadingsV15(data);applyFormulaReadingsV15(reference);applyStudyQualityV35(data,reference,book);notebookBooksV9.set(book,data);notebookReferencesV9.set(book,reference);applyVocabularyAudioV39(book,audio);applyCoursePathV42(data,reference,audio,book);window.OfficialVoice.registerBook(book,audio);
   if(location.hash.startsWith('#notebook'))updateNotebookV9();
  })().catch(()=>{});notebookLoadingV9.set(book,work);
 }
@@ -67,6 +67,7 @@ function notebookEntriesV9(){
   for(const [lesson,text] of Object.entries(state.notes||{}))if(typeof text==='string'&&text.trim())result.push({kind:'note',book,key:'lesson:'+lesson,text,source:{book,area:'课程',label:'课程 · 第'+lesson+'课',title:'第'+lesson+'课笔记',route:'lesson/'+lesson+'/notes/'+(state.points?.[lesson]||0)},date:0});
   for(const [key,n] of Object.entries(state.itemNotes||{}))if(!key.startsWith('free:')&&n.text?.trim())result.push({kind:'note',book,key,text:n.text,source:n.source||{book,area:'笔记',label:'笔记',title:'笔记',route:'lessons'},date:n.updatedAt||0});
  }
+ for(const r of result)if(r.source.area==='考试')r.source={...r.source,area:'学习',label:r.source.label.replace(/^考试/,'学习')};
  return result.sort((a,b)=>b.date-a.date);
 }
 function notebookListenV9(book,id,value){const audioID=book===window.BOOK_ID?id:book+'::'+id;return voiceButton(value,audioID,'','听')}
@@ -132,7 +133,7 @@ function notebookResultsV9(){const all=notebookEntriesV9(),items=all.filter(r=>(
 function updateNotebookV9(start=false){const target=document.querySelector('#notebook-results');if(!target)return;const update=()=>{target.innerHTML=notebookResultsV9();window.OfficialVoice?.sync()};if(start)withStudyStartV37(update,'#notebook-results');else withStudyTransitionV9(update,'#notebook-results')}
 function notebookViewV9(){
  for(const book of Object.keys(window.BOOKS))ensureNotebookBookV9(book);
- return `<div class="learning-switchboard notebook-switchboard"><div class="switchboard-top"><h1>收藏夹·笔记本</h1><select class="select section-select" aria-label="收藏来源" data-notebook-filter="area">${["all","五十音","课程","语汇","语法","考试"].map(id=>`<option value="${id}" ${notebookAreaV9===id?"selected":""}>${id==="all"?"全部来源":id}</option>`).join("")}</select></div><div class="switchboard-bottom"><div class="notebook-filters">${[['all','全部'],['saved','收藏'],['note','笔记']].map(([id,label])=>button(label,'notebook-filter',`data-filter="${id}"`,notebookFilterV9===id?'active':'')).join('')}</div><select class="select notebook-book-select" aria-label="收藏册别" data-notebook-filter="book">${[['all','全部册别'],...Object.keys(window.BOOKS).map(id=>[id,bookLabelV9(id)])].map(([id,label])=>`<option value="${id}" ${notebookBookV9===id?'selected':''}>${label}</option>`).join('')}</select></div></div><div id="notebook-results">${notebookResultsV9()}</div>`;
+ return `<div class="learning-switchboard notebook-switchboard"><div class="switchboard-top"><h1>收藏夹·笔记本</h1><select class="select section-select" aria-label="收藏来源" data-notebook-filter="area">${["all","五十音","课程","语汇","语法","学习"].map(id=>`<option value="${id}" ${notebookAreaV9===id?"selected":""}>${id==="all"?"全部来源":id}</option>`).join("")}</select></div><div class="switchboard-bottom"><div class="notebook-filters">${[['all','全部'],['saved','收藏'],['note','笔记']].map(([id,label])=>button(label,'notebook-filter',`data-filter="${id}"`,notebookFilterV9===id?'active':'')).join('')}</div><select class="select notebook-book-select" aria-label="收藏册别" data-notebook-filter="book">${[['all','全部册别'],...Object.keys(window.BOOKS).map(id=>[id,bookLabelV9(id)])].map(([id,label])=>`<option value="${id}" ${notebookBookV9===id?'selected':''}>${label}</option>`).join('')}</select></div></div><div id="notebook-results">${notebookResultsV9()}</div>`;
 }
 document.addEventListener('click',event=>{
  const t=event.target.closest('[data-action]');if(!t)return;const action=t.dataset.action;

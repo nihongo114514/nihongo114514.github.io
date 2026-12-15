@@ -42,8 +42,10 @@ function renderV8(){
  if(r==='resources'||r==='settings'){r='lessons';setTimeout(settings,0)}
  if(r==='lab')r='grammar';if(r==='cards'){r='vocabulary';a=a||'cards'}if(r==='vocabulary'&&['saved','wrong'].includes(a))r='notebook';
  let focusedKana='';if(r==='kana'&&a&&hash!==old){try{focusedKana=decodeURIComponent(a)}catch{}if(voiced.some(k=>k.hira===focusedKana))kanaGroup='voiced';else if(yon.some(k=>k.hira===focusedKana))kanaGroup='yoon';else kanaGroup='basic'}
+ StudyV42.leave();
+ if(r==='exam'){r='learn';if(a!=='q'){a=b=c=d=undefined;history.replaceState(null,'','#learn')}}
  nav(r);activeExamples=[];
- const views={lessons:courses,lesson:()=>lessonView(a,b,c,d),kana:kanaView,grammar:()=>grammarViewV8(a,b),vocabulary:()=>vocabularyViewV8(a,b,c),exam:()=>examViewV29(a,b),notebook:notebookViewV9};
+ const views={lessons:courses,lesson:()=>lessonView(a,b,c,d),kana:kanaView,grammar:()=>grammarViewV8(a,b),vocabulary:()=>vocabularyViewV8(a,b,c),learn:()=>StudyV42.view(a,b,c,d),notebook:notebookViewV9};
  closeNotePanelV29(false);
  $('#main').innerHTML=(views[r]||courses)()+`<footer class="page-footer">${button('回到顶端 ↑','back-top','','text-button')}</footer>`;
  if(r==='lesson'&&b==='reading'){const board=document.querySelector('.course-switchboard');for(const selector of ['.reading-controls','.reading-picker']){const part=document.querySelector(selector);if(board&&part)board.append(part)}}
