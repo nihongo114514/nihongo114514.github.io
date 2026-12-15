@@ -68,6 +68,7 @@ function notebookEntriesV9(){
   for(const [key,n] of Object.entries(state.itemNotes||{}))if(!key.startsWith('free:')&&n.text?.trim())result.push({kind:'note',book,key,text:n.text,source:n.source||{book,area:'笔记',label:'笔记',title:'笔记',route:'lessons'},date:n.updatedAt||0});
  }
  for(const r of result)if(r.source.area==='考试')r.source={...r.source,area:'学习',label:r.source.label.replace(/^考试/,'学习')};
+ for(const r of result)if(r.source.area==='学习'&&r.source.label)r.source={...r.source,label:r.source.label.replace(/通关练习$/,'综合运用')};
  return result.sort((a,b)=>b.date-a.date);
 }
 function notebookListenV9(book,id,value){const audioID=book===window.BOOK_ID?id:book+'::'+id;return voiceButton(value,audioID,'','听')}

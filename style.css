@@ -220,6 +220,13 @@ html{scroll-padding-top:calc(var(--site-header-height) + var(--section-header-he
 .path-item.chosen>span{border-left:2px solid var(--accent);padding-left:14px}
 .path-empty,.path-main .path-tip,.path-main .path-own{color:var(--meaning,#55636a);font-size:.91em;margin-top:18px;white-space:pre-wrap}
 .path-run .path-meter{margin:0 0 26px}
+.path-topic{font-size:1.05em;line-height:1.65;margin:0 0 12px;text-wrap:pretty}
+.path-board .path-bar>span{font-variant-numeric:tabular-nums}
+.path-board .path-bar .path-back{flex:none}
+.path-trail+.path-call .path-primary{max-width:100%;text-wrap:balance}
+.path-finish .path-tip{margin-top:22px}
+.path-stop.underway small{color:var(--ink)}
+@media(max-width:370px){.path-board .path-bar{gap:6px;font-size:13px}.path-board .path-bar>span:nth-child(2){white-space:normal;text-align:center;line-height:1.4;text-wrap:balance}}
 .path-ja{font-size:clamp(24px,var(--jp),38px);line-height:2.05;letter-spacing:.015em;margin:15px 0 8px;white-space:pre-wrap;line-break:strict}
 .path-ja .jp,.path-main .path-ja mark{font-family:var(--font-ja);font-weight:500}
 .path-ja mark{color:var(--ink);background:transparent;border-bottom:2px solid var(--accent);padding:0 2px 3px;margin:0 2px}

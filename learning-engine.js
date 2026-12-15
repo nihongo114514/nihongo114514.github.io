@@ -169,7 +169,7 @@ const Path42=(()=>{
      const form=e.forms.find(f=>f.label===key);
      if(form)sample.push(conjugation({word:e.title,ruby:e.ruby,pos:group.title,meaning:e.titleZh||e.forms[0].zh},form));
     }
-    add(s,'通关练习',[...sample,...oral],10,'重点');
+    add(s,'综合运用',[...sample,...oral],10,'综合');
     add(s,'口语与写作',oral.map(it=>({...it})),2,'表达');
     if(early)add(s,'音拍与书写',speakPair(s,example,tips),2,'发音');
    }
@@ -265,7 +265,31 @@ const Path42=(()=>{
   const supplement=module('supplement','补充语汇');
   const extraWords=D.vocab.filter(w=>!w.lessons.length);
   for(const pos of new Set(extraWords.map(w=>w.pos)))add(supplement,pos,extraWords.filter(w=>w.pos===pos).map(word),7,'语汇');
-  for(const s of byKey.values())for(const g of s.groups)sections.set(g.key,g);
+  for(const s of byKey.values())arrange(s);
+ }
+ // Stable IDs link to existing notes, missed questions and saved attempts.
+ // Order lessons independently of those IDs. The mixed review comes last.
+ function arrange(s){
+  function order(g){
+   if(g.topic==='语汇')return ({'本课新词':1,'字帖词例':2,'课堂与题干':4,'课后补充':6,'课内与延伸语汇':5})[g.name]||3;
+   return ({'假名':1,'听写':2,'语法':1,'句式':2,'精读':1,'发音':3,'老师讲义':5,'助词':6,'逐句助词':7,'口语':8,'写作':9,'表达':10,'综合':12})[g.topic]||4;
+  }
+  if(s.main)s.groups.sort((a,b)=>order(a)-order(b)||a.id-b.id);
+  s.blocks=[];
+  for(const [i,g] of s.groups.entries()){
+   g.step=i+1;sections.set(g.key,g);
+   // Keep related drills together without turning a long vocabulary list or
+   // number table into a second catalogue. One block is one checkpoint.
+   const title=s.main&&['数词与计数','老师讲义','假名'].includes(g.topic)?g.topic:g.name;
+   let block=s.blocks.at(-1);
+   if(!block||block.title!==title||block.count+rounds(g).length>6){
+    block={title,no:s.blocks.length+1,groups:[],count:0};
+    s.blocks.push(block);
+   }
+   g.block=block;g.offset=block.count;
+   block.groups.push(g);
+   block.count+=rounds(g).length;
+  }
  }
  const refLessons={
   'structure':[5,9,5,6,5,17,9,5],'words':[5,19,5,5,6,5,8,8,6,6,8,8],
@@ -308,6 +332,20 @@ const Path42=(()=>{
    }
   }
   return list
+ }
+ // Use the complete original queue. Alternate short study and quiz rounds at
+ // card boundaries, keeping each reading with the example just studied.
+ function rounds(g){
+  if(g.rounds)return g.rounds;
+  const result=[],keys=queue(g.items),starts=keys.reduce((a,k,i)=>{if(!k.includes('~'))a.push(i);return a},[]);
+  starts.push(keys.length);
+  for(let from=0;from<g.items.length;){
+   let until=from+1;
+   while(until<g.items.length&&starts[until+1]-starts[from]<=12)until++;
+   result.push({from,until,offset:starts[from],end:starts[until]});
+   from=until;
+  }
+  return g.rounds=result;
  }
  function rule(t){
   const f=t.u.label,b=t.base,p=t.pos,end=b.at(-1);
@@ -445,5 +483,5 @@ const Path42=(()=>{
   }
   return ExamEngineV29.correct({accepted:q.accepted||[q.answer]},value);
  }
- return {init,course,more,byKey,bank,sections,lessons,queue,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
+ return {init,course,more,byKey,bank,sections,lessons,queue,rounds,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
 })();

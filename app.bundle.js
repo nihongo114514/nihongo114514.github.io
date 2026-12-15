@@ -344,6 +344,7 @@ function notebookEntriesV9(){
   for(const [key,n] of Object.entries(state.itemNotes||{}))if(!key.startsWith('free:')&&n.text?.trim())result.push({kind:'note',book,key,text:n.text,source:n.source||{book,area:'笔记',label:'笔记',title:'笔记',route:'lessons'},date:n.updatedAt||0});
  }
  for(const r of result)if(r.source.area==='考试')r.source={...r.source,area:'学习',label:r.source.label.replace(/^考试/,'学习')};
+ for(const r of result)if(r.source.area==='学习'&&r.source.label)r.source={...r.source,label:r.source.label.replace(/通关练习$/,'综合运用')};
  return result.sort((a,b)=>b.date-a.date);
 }
 function notebookListenV9(book,id,value){const audioID=book===window.BOOK_ID?id:book+'::'+id;return voiceButton(value,audioID,'','听')}
@@ -825,7 +826,7 @@ const Path42=(()=>{
      const form=e.forms.find(f=>f.label===key);
      if(form)sample.push(conjugation({word:e.title,ruby:e.ruby,pos:group.title,meaning:e.titleZh||e.forms[0].zh},form));
     }
-    add(s,'通关练习',[...sample,...oral],10,'重点');
+    add(s,'综合运用',[...sample,...oral],10,'综合');
     add(s,'口语与写作',oral.map(it=>({...it})),2,'表达');
     if(early)add(s,'音拍与书写',speakPair(s,example,tips),2,'发音');
    }
@@ -921,7 +922,31 @@ const Path42=(()=>{
   const supplement=module('supplement','补充语汇');
   const extraWords=D.vocab.filter(w=>!w.lessons.length);
   for(const pos of new Set(extraWords.map(w=>w.pos)))add(supplement,pos,extraWords.filter(w=>w.pos===pos).map(word),7,'语汇');
-  for(const s of byKey.values())for(const g of s.groups)sections.set(g.key,g);
+  for(const s of byKey.values())arrange(s);
+ }
+ // Stable IDs link to existing notes, missed questions and saved attempts.
+ // Order lessons independently of those IDs. The mixed review comes last.
+ function arrange(s){
+  function order(g){
+   if(g.topic==='语汇')return ({'本课新词':1,'字帖词例':2,'课堂与题干':4,'课后补充':6,'课内与延伸语汇':5})[g.name]||3;
+   return ({'假名':1,'听写':2,'语法':1,'句式':2,'精读':1,'发音':3,'老师讲义':5,'助词':6,'逐句助词':7,'口语':8,'写作':9,'表达':10,'综合':12})[g.topic]||4;
+  }
+  if(s.main)s.groups.sort((a,b)=>order(a)-order(b)||a.id-b.id);
+  s.blocks=[];
+  for(const [i,g] of s.groups.entries()){
+   g.step=i+1;sections.set(g.key,g);
+   // Keep related drills together without turning a long vocabulary list or
+   // number table into a second catalogue. One block is one checkpoint.
+   const title=s.main&&['数词与计数','老师讲义','假名'].includes(g.topic)?g.topic:g.name;
+   let block=s.blocks.at(-1);
+   if(!block||block.title!==title||block.count+rounds(g).length>6){
+    block={title,no:s.blocks.length+1,groups:[],count:0};
+    s.blocks.push(block);
+   }
+   g.block=block;g.offset=block.count;
+   block.groups.push(g);
+   block.count+=rounds(g).length;
+  }
  }
  const refLessons={
   'structure':[5,9,5,6,5,17,9,5],'words':[5,19,5,5,6,5,8,8,6,6,8,8],
@@ -964,6 +989,20 @@ const Path42=(()=>{
    }
   }
   return list
+ }
+ // Use the complete original queue. Alternate short study and quiz rounds at
+ // card boundaries, keeping each reading with the example just studied.
+ function rounds(g){
+  if(g.rounds)return g.rounds;
+  const result=[],keys=queue(g.items),starts=keys.reduce((a,k,i)=>{if(!k.includes('~'))a.push(i);return a},[]);
+  starts.push(keys.length);
+  for(let from=0;from<g.items.length;){
+   let until=from+1;
+   while(until<g.items.length&&starts[until+1]-starts[from]<=12)until++;
+   result.push({from,until,offset:starts[from],end:starts[until]});
+   from=until;
+  }
+  return g.rounds=result;
  }
  function rule(t){
   const f=t.u.label,b=t.base,p=t.pos,end=b.at(-1);
@@ -1101,7 +1140,7 @@ const Path42=(()=>{
   }
   return ExamEngineV29.correct({accepted:q.accepted||[q.answer]},value);
  }
- return {init,course,more,byKey,bank,sections,lessons,queue,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
+ return {init,course,more,byKey,bank,sections,lessons,queue,rounds,question,correct,explanation,readings,short,plain,fnv,random,shuffled,refLessons};
 })();
 
 ;
@@ -1113,11 +1152,45 @@ const StudyV42=(()=>{
  const act=(name,label,value='',cls='',attrs='')=>`<button type="button" data-study="${name}" data-value="${esc(value)}" class="${cls}" ${attrs}>${label}</button>`;
  const num=n=>String(n).padStart(2,'0');
  const progress=(n,z)=>`<progress class="path-meter" max="${z||1}" value="${n}" aria-label="已完成 ${n} / ${z}"></progress>`;
- const ok=g=>!!state().wins[g.key],passed=s=>ok(s.groups[0]),done=s=>s.groups.filter(ok).length;
- const currentGroup=s=>s.groups.find(g=>state().runs[g.key]&&!state().runs[g.key].done)||s.groups.find(g=>!ok(g))||s.groups[0];
- const routeFor=g=>state().runs[g.key]&&!state().runs[g.key].done?'续学':'开始学习';
+ const ok=g=>!!state().wins[g.key];
+ const done=s=>s.groups.filter(ok).length;
+ const passed=s=>s.groups.length>0&&s.groups.every(ok);
+ const complete=b=>b.groups.every(ok);
+ const blockDone=s=>s.blocks.filter(complete).length;
+ const counts=r=>r?.mode==='learn'||r?.mode==='test';
+ const active=g=>{const r=state().runs[g.key];return r&&!r.done&&counts(r)};
+ const firstGap=stages=>stages.find(s=>!passed(s))?.groups.find(g=>!ok(g));
+ const goal=stages=>{
+  const st=state(),saved=P.sections.get(st.resume43||st.last);
+  if(saved&&stages.includes(saved.s)&&!ok(saved)&&(active(saved)||saved.key===st.resume43))return saved;
+  return firstGap(stages)||stages[0].groups[0]
+ };
+ const currentGroup=s=>goal([s]);
+ const roundCaption=g=>P.rounds(g).length>1?'第 '+(g.offset+1)+'–'+(g.offset+P.rounds(g).length)+' 轮':'第 '+(g.offset+1)+' 轮';
+ const routeFor=g=>active(g)?'继续学习':ok(g)?'重新学习':'开始学习';
  const chapter=s=>s.main?'第'+s.lesson.id+'课 · 第'+s.ordinal+'关':s.lesson.title;
  const all=()=>P.course.flatMap(l=>l.stages);
+ const nextGroup=g=>{
+  const s=g.s,l=s.lesson;
+  const gap=g.block.groups.find(v=>!ok(v))||s.groups.find(v=>!ok(v));
+  if(gap||!s.main)return gap;
+  return firstGap(l.stages)||firstGap(all().slice(s.ordinal))||firstGap(all());
+ };
+ const stepLabel=g=>'第 '+g.block.no+' 节';
+ function following(g,r){
+  if(!r.replay){
+   if(!ok(g))return g.block.groups.find(x=>x!==g&&!ok(x));
+   return nextGroup(g)
+  }
+  const s=g.s,b=g.block;
+  if(r.replay==='section')return b.groups[b.groups.indexOf(g)+1];
+  return s.groups[g.step]||s.lesson.stages[s.num]?.groups[0]||(r.replay==='book'?P.course[s.lesson.id]?.stages[0]?.groups[0]:null)
+ }
+ const roundRange=(g,r)=>{
+  if(r.round==null)return {from:0,until:g.items.length,offset:0,end:r.queue.length};
+  const rounds=P.rounds(g),part=rounds[r.round];
+  return r.round===rounds.length-1?{...part,end:r.queue.length}:part
+ };
  const misses=scope=>Object.keys(state().mistakes).filter(key=>P.bank.has(key.split('~')[0])&&(!scope||key.startsWith(scope+'/')));
  let current=null,recording=null,stream=null,objectURL='',generation=0;
  function stopMic(){
@@ -1133,56 +1206,51 @@ const StudyV42=(()=>{
   const sub=caption|| (s?.main?`<span>${link(String(l.id),'第'+l.id+'课','path-back')}</span><select class="select" data-study-select="stage" aria-label="切换关卡">${options(l.stages.map(v=>[v.key,'第'+v.ordinal+'关 · '+v.name]),s.key)}</select>`:'');
   return `<div class="learning-switchboard path-board"><div class="switchboard-top"><h1>${link('','学习')}</h1>${select}</div>${sub?'<div class="path-bar">'+sub+'</div>':''}</div>`;
  }
- function trail(l){
-  const status=l.stages.map(s=>passed(s)?'已过关':done(s)||state().runs[s.groups[0].key]?'学习中':'开始');
-  return `<div class="path-trail" style="--steps:${l.stages.length}">${l.stages.map((s,i)=>link(s.key,`<span class="path-node">${passed(s)?'✓':num(s.ordinal)}</span><span>${s.name}</span><small>${status[i]==='开始'?'第 '+s.ordinal+' 关':status[i]}</small>`,'path-stop '+(passed(s)?'complete':status[i]==='学习中'?'underway':''))).join('')}</div>`
+ function trail(l,focus){
+  return `<div class="path-trail" style="--steps:${l.stages.length}">${l.stages.map(s=>{
+   const won=passed(s),selected=focus===s&&!won;
+   const status=won?'已过关':blockDone(s)+' / '+s.blocks.length+' 节';
+   return link(s.key,`<span class="path-node">${won?'✓':num(s.ordinal)}</span><span>${s.name}</span><small>${status}</small>`,'path-stop '+(won?'complete':selected?'underway':''))
+  }).join('')}</div>`
  }
  function header(l){
   return `<div class="path-title"><div class="path-overline">第 ${l.id} 课</div><h2>${jp(l.title,l.titleRuby)}</h2><p class="translation">${esc(l.titleZh)}</p>${romajiLineV10(l.titleRomaji||'')}</div>`
  }
  function overview(lesson){
-  const stateNow=state(),levels=all(),next=levels.find(s=>!passed(s))||levels[0],last=P.sections.get(stateNow.last);
-  const dest=last&&stateNow.runs[last.key]&&!stateNow.runs[last.key].done?last:next.groups[0],l=lesson||dest.s.lesson;
-  const target=lesson?l.stages:levels,ng=target.reduce((a,s)=>a+done(s),0),limit=target.reduce((a,s)=>a+s.groups.length,0);
-  const section=target;
-  const pending=misses(lesson?String(l.id):'').length,wrong=link('wrong'+(lesson?'/'+l.id:''),'错题复习 · '+pending,'path-lite');
-  const g=lesson?(dest.s.lesson===lesson&&stateNow.runs[dest.key]?dest:currentGroup(section.find(v=>!passed(v))||section[0])):dest;
-
-  const lead=section.filter(passed).length;
-  const focus=l.titleZh?l:next.lesson;
-  const active=focus.stages.find(v=>v.groups.some(g=>stateNow.runs[g.key]))||focus.stages.find(v=>!passed(v))||focus.stages[0];
-  const summary=`<div class="path-overview"><div class="path-line"><span>${lesson?'本课':esc(window.BOOK_CONFIG.label)} · ${lead} / ${section.length} 关</span>${wrong}</div>${progress(lead,section.length)}<div class="path-count">全部练习　${ng} / ${limit} 组</div></div>`;
-  const cta=`<div class="path-call">${link(g.key,(routeFor(g)==='续学'?'继续学习':ok(g)?'重新学习':'开始学习')+' · '+(g.s.main?'第 '+g.s.ordinal+' 关':g.s.name)+' →','path-primary')}${link(g.s.key,'全部练习','path-lite')}</div>`;
+  const levels=lesson?lesson.stages:all(),g=goal(levels),l=g.s.lesson;
+  const total=levels.reduce((a,s)=>a+s.groups.length,0),count=levels.reduce((a,s)=>a+done(s),0);
+  const lead=levels.filter(passed).length,pending=misses(lesson?String(l.id):'').length;
+  const wrong=link('wrong'+(lesson?'/'+l.id:''),'错题复习 · '+pending,'path-lite');
+  const summary=`<div class="path-overview"><div class="path-line"><span>${lesson?'本课':esc(window.BOOK_CONFIG.label)} · ${lead} / ${levels.length} 关</span>${wrong}</div>${progress(count,total)}</div>`;
+  const action=count===total?'重新学习':count||active(g)?'继续学习':'开始学习';
+  const cta=`<div class="path-call">${link(g.key+(count===total?(lesson?'/lesson':'/book'):''),action+' · 第 '+g.s.ordinal+' 关 · '+stepLabel(g)+' →','path-primary')}</div>`;
   const jump=lesson?`<nav class="path-pager">${l.id>1?link(String(l.id-1),'← 上一课'):'<span></span>'}${link('','全册关卡')}${l.id<P.course.length?link(String(l.id+1),'下一课 →'):'<span></span>'}</nav>`:'';
   const shelf=`<section class="path-shelf"><h3>专项复习</h3><div class="path-special">${P.more.map(m=>link(m.id,esc(m.title))).join('')}</div></section>`;
-  const list=`<section class="path-shelf"><div class="path-line"><h3>全册关卡</h3></div>${P.course.map(v=>link(String(v.id),`<span>${num(v.id)}</span><span>${jp(v.title,v.titleRuby)}</span><small>${v.stages.filter(passed).length} / ${v.stages.length}　›</small>`,'path-row')).join('')}</section>`;
-  return board(lesson)+`<section class="path-main">${summary}${header(focus)+trail(focus)}${!g.s.main?'<div class="path-main-link">'+link(active.key,'第 '+active.ordinal+' 关 · '+active.name+' →','path-lite')+'</div>':''}${cta}${jump}${lesson?'':shelf+list}</section>`
+  const list=`<section class="path-shelf"><h3>全册关卡</h3>${P.course.map(v=>link(String(v.id),`<span>${num(v.id)}</span><span>${jp(v.title,v.titleRuby)}</span><small>${v.stages.filter(passed).length} / ${v.stages.length}　›</small>`,'path-row')).join('')}</section>`;
+  return board(lesson)+`<section class="path-main">${summary}${header(l)+trail(l,g.s)}${cta}${jump}${lesson?'':list+shelf}</section>`
  }
  function groupsPage(s,chosen){
-  const l=s.lesson,groups=s.groups,g=groups.find(x=>x.id===Number(chosen))||currentGroup(s);
-  const finished=done(s),errs=misses(s.key).length;
-  const byName=new Map();
-  for(const row of groups){
-   const id=row.topic+' · '+row.name;
-   if(!byName.has(id))byName.set(id,[]);byName.get(id).push(row);
-  }
-  const cats=[...byName.values()],category=cats.find(a=>a.includes(g));
-
-  const choose=cats.length===1?'':`<select class="select" aria-label="学习内容" data-study-select="topic">${options(cats.map(a=>[a[0].id,a[0].topic+' · '+a[0].name]),category[0].id)}</select>`;
-  const chunks=category.length<2?'':`<select class="select" aria-label="练习分组" data-study-select="topic">${options(category.map(v=>[v.id,(ok(v)?'✓ ':'')+'第 '+v.part+' 组　'+P.short(v.items[0].u.ja,10)]),g.id)}</select>`;
-  const overview=`<div class="path-overview"><div class="path-line"><span>${s.main?(passed(s)?'已过关':'第 '+s.ordinal+' 关'):'专项复习'} · 已完成 ${finished} / ${groups.length} 组</span>${link('wrong/'+s.key,'错题 · '+errs,'path-lite')}</div>${progress(finished,groups.length)}</div>`;
-  const quick=`<div class="path-controls">${choose}${chunks}</div>`;
-  const signature=g.items.map(t=>t.u).filter((u,i,a)=>a.findIndex(q=>q.id===u.id)===i).map(u=>`<li>${jp(u.ja,u.ruby)}</li>`).join('');
-  const primary=link(g.key,(ok(g)&&!state().runs[g.key]?'重新学习':routeFor(g))+' →','path-primary');
-  const tests=act('test','直接检测',g.key,'path-lite')+(P.queue(g.items,true).length?act('kanji','单练读音',g.key,'path-lite'):'');
-  const main=`<section class="path-focus"><h2>${esc(g.name)}${category.length>1?' · '+g.part+' / '+g.parts:''}</h2><div class="path-call">${primary}${tests}</div><ul class="path-preview">${signature}</ul></section>`;
-  const directory=cats.map(rows=>{const first=rows.find(v=>!ok(v))||rows[0],title=rows[0].name;return act('pick',`<span><small>${esc(first.topic)}</small>${studyProseV18(title)}</span><small>${rows.filter(ok).length} / ${rows.length}　›</small>`,first.id,'path-item'+(rows===category?' chosen':''))}).join('');
-  const bottom=`<div class="path-shelf"><h3>全部练习</h3>${directory}</div>`;
-  return board(l,s)+`<section class="path-main" data-group-page="${s.key}">${overview}${quick}${main}${bottom}</section>`
+  const l=s.lesson,g=P.sections.get(s.key+'/'+chosen)||currentGroup(s),b=g.block;
+  const errs=misses(s.key).length;
+  const info=`<div class="path-overview"><div class="path-line"><span>${s.main?(passed(s)?'已过关':'第 '+s.ordinal+' 关'):'专项复习'} · ${blockDone(s)} / ${s.blocks.length} 节</span>${link('wrong/'+s.key,'错题 · '+errs,'path-lite')}</div>${progress(done(s),s.groups.length)}</div>`;
+  const choices=s.blocks.map(block=>{
+   const first=block.groups.find(v=>!ok(v))||block.groups[0];
+   const prefix=complete(block)?'✓ ':block.groups.some(ok)?'◐ ':'';
+   const subtitle=s.blocks.some(x=>x!==block&&x.title===block.title)?' · '+P.short(block.groups[0].items[0].u.ja,9):'';
+   return [block===b?g.id:first.id,prefix+'第 '+block.no+' 节 · '+block.title+subtitle]
+  });
+  const choose=`<select class="select" aria-label="切换小节" data-study-select="topic">${options(choices,g.id)}</select>`;
+  const part=b.groups.length<2?'':`<select class="select" aria-label="本节进度" data-study-select="topic">${options(b.groups.map(v=>[v.id,(ok(v)?'✓ ':'')+roundCaption(v)+' · '+P.short(v.items[0].u.ja,10)]),g.id)}</select>`;
+  const play=state().runs[g.key],range=play&&counts(play)?roundRange(g,play):P.rounds(g)[0];
+  const sample=g.items.slice(range.from,range.until).map(t=>t.u).filter((u,i,a)=>a.findIndex(q=>q.id===u.id)===i).map(u=>`<li>${jp(u.ja,u.ruby)}</li>`).join('');
+  const primary=ok(g)&&!active(g)?link(g.key+'/section','从这里复习 →','path-primary'):link(g.key,routeFor(g)+' →','path-primary');
+  const heading=b.count>1?'第 '+(1+g.offset+(play?.round||0))+' / '+b.count+' 轮 · ':'';
+  const focus=`<section class="path-focus"><h2>${esc(g.name)}</h2><div class="path-count">${heading}${range.until-range.from} 张学习卡 · ${range.end-range.offset} 道题</div><div class="path-call">${primary}</div><ul class="path-preview">${sample}</ul></section>`;
+  return board(l,s)+`<section class="path-main" data-group-page="${s.key}">${info}<div class="path-controls">${choose}${part}</div>${focus}</section>`
  }
  function source(q){
   const g=q.t.group,s=g.s;
-  return {book:book(),area:'学习',label:'学习 · '+chapter(s)+' · '+g.name,route:'learn/q/'+qid(q),title:q.u.ja,titleJapanese:true,titleRuby:q.u.ruby}
+  return {book:book(),area:'学习',label:'学习 · '+chapter(s)+' · '+stepLabel(g)+' · '+g.name,route:'learn/q/'+qid(q),title:q.u.ja,titleJapanese:true,titleRuby:q.u.ruby}
  }
  function qid(q){return (q.label==='学习卡'?'s42-card-':'s42-')+q.key.replaceAll('/','-').replace('~','r')+'-v'+(q.seed||0)}
  function controls(q){
@@ -1225,10 +1293,11 @@ const StudyV42=(()=>{
  }
  function exerciseGroup(g,mode='learn',keys,forced){
   const st=state(),reuse=mode==='learn'&&st.runs[g.key];
-  if(reuse)return reuse;
+  if(reuse&&!reuse.done)return reuse;
   const seed=forced??(st.tries[g.key]||0);
   const queue=keys||P.queue(g.items,mode==='kanji');
   const r={key:g.key,mode,seed,phase:mode==='learn'?'learn':'quiz',i:0,queue,initial:queue.length,errors:[],correct:0,picks:[],draft:'',finished:0};
+  if(mode==='learn'&&!keys)r.round=0;
   return r
  }
  function start(g,mode){
@@ -1253,9 +1322,14 @@ const StudyV42=(()=>{
   r.review={hit,value:String(value||'').slice(0,1100)};r.reveal=false;save()
  }
  function finish(g,r){
+  if(r.done)return;
   r.done=true;const st=state(),key=g.key;
-  if(!['wrong','retry','single','kanji'].includes(r.mode)){
-   st.wins[key]=(st.wins[key]||0)+1;st.tries[key]=r.seed+1
+  if(counts(r)){
+   st.wins[key]=(st.wins[key]||0)+1;st.tries[key]=r.seed+1;
+   st.results43??={};st.results43[key]=[r.initial,r.errors.length];
+   const next=following(g,r);
+   if(g.s.main&&!r.replay)st.resume43=next?.key||'';
+   st.receipt43={key,mode:r.mode,initial:r.initial,errors:r.errors,round:r.round,phase:'quiz',done:true,replay:r.replay};
   }
   if(r===st.runs[key]&&st.pause?.[key]){st.runs[key]=st.pause[key];delete st.pause[key]}
   else if(r===st.runs[key])delete st.runs[key];
@@ -1263,8 +1337,14 @@ const StudyV42=(()=>{
   save()
  }
  function advance(g,r){
+  if(r.done||!r.review)return;
+  const range=roundRange(g,r);
   r.i++;r.picks=[];r.draft='';delete r.review;delete r.reveal;
-  if(r.i>=r.queue.length)finish(g,r);save()
+  if(r.i===r.queue.length)finish(g,r);
+  else if(r.i===range.end&&r.round!=null&&r.round+1<P.rounds(g).length){
+   r.round++;r.phase='learn';r.i=P.rounds(g)[r.round].from;
+  }
+  save()
  }
  function saved(id){
   const q=S.examItems?.[id]||S.wrong.find(i=>i.type==='exam'&&i.id===id)?.exam;
@@ -1272,7 +1352,7 @@ const StudyV42=(()=>{
   if(!q.study42)return board()+notebookExamV29(book(),q)+examQuestionActionsV29(q);
   const t=P.bank.get(q.key.split('~')[0]);
   if(!t)return board()+notebook(book(),q);
-  const g=t.group;if(q.prompt==='学习卡'){current={g,q:{key:q.key,u:t.u,t,answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0,reason:P.explanation(t)},r:{done:true}};return board(g.s.lesson,g.s)+'<div class="path-main">'+modelCard(t)+link(g.s.key+'/set/'+g.id,'本组练习 →','path-lite')+'</div>'}
+  const g=t.group;if(q.prompt==='学习卡'){current={g,q:{key:q.key,u:t.u,t,answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0,reason:P.explanation(t)},r:{done:true}};return board(g.s.lesson,g.s)+'<div class="path-main">'+modelCard(t)+link(g.s.key+'/set/'+g.id,'回到本节 →','path-lite')+'</div>'}
   const r=exerciseGroup(g,'single',[q.key],q.seed);
   return run(g,r)
  }
@@ -1297,9 +1377,13 @@ const StudyV42=(()=>{
   const l=P.lessons.get(a);if(!l)return overview();
   const s=P.byKey.get(a+'/'+b)||(!l.titleZh?l.stages[0]:null);if(!s)return overview(l);
   if(!c||c==='set')return groupsPage(s,d);
-  const g=s.groups.find(v=>String(v.id)===c);if(!g)return groupsPage(s);
+  const g=P.sections.get(s.key+'/'+c);if(!g)return groupsPage(s);
   let r=st.runs[g.key];
+  const replay=['section','lesson','book'].includes(d)?d:'';
+  if(!r&&st.receipt43?.key===g.key&&!replay)return run(g,st.receipt43);
   if(!r||r.done||!r.queue?.length||!P.bank.has(r.queue[0].split('~')[0])){delete st.runs[g.key];st.runs[g.key]=r=exerciseGroup(g)}
+  if(replay&&counts(r)&&ok(g))r.replay=replay;
+  if(g.s.main&&!ok(g)&&counts(r)&&!r.replay)st.resume43=g.key;
   st.last=g.key;save();return run(g,r)
  }
  function masked(q){
@@ -1336,32 +1420,58 @@ const StudyV42=(()=>{
   const compare=attempt&&(!rev.hit||q.self)?`<p class="path-own">${q.type==='write'?'我的表达':'我的答案'}　<span lang="ja">${esc(attempt)}</span></p>`:'';
   const target=q.type==='reading'?'<p class="path-answer-key">'+jp(q.reading.text,[{text:q.reading.text,reading:q.answer}])+'　'+esc(q.answer)+'</p>':q.t.kanaMode?'<p class="path-answer-key">'+q.t.kanaMode+'　'+jp(q.answer)+'</p>':!q.self&&q.answer!==q.u.ja&&q.answer!==q.u.zh?`<p class="path-answer-key">答案　${q.japanese?jp(q.answer,optionNodesV42(q.answer)):q.type==='gap'&&!q.useKana?examSliceV29(q.context||q.u,q.start,q.end):q.type==='dictate'?jp(q.answer):esc(q.answer)}</p>`:'';
   const why=q.reason&&q.type!=='reading'&&q.reason!==q.u.zh?`<div class="path-explain">${studyProseV18(q.reason)}</div>`:'';
-  const op=pending?act('hit','我能做到','','path-primary')+act('miss','还要再练','','path-secondary'):act('next',r.i+1===r.queue.length?'完成本组 →':'继续 →','','path-primary');
+  const g=q.t.group;
+  const text=r.i+1===r.queue.length?(counts(r)?(following(g,r)?.block===g.block?'下一轮 →':'完成本节 →'):'完成复习 →'):r.i+1===roundRange(g,r).end?'下一轮 →':'继续 →';
+  const op=pending?act('hit','我能做到','','path-primary')+act('miss','还要再练','','path-secondary'):act('next',text,'','path-primary');
   return `<section class="path-solution"><div class="path-overline ${pending?'':rev.hit?'right':'wrong'}" role="status">${result}</div>${compare}${target}${sentence(q.u)}<div class="path-tools">${listen(q.u)}${controls(q)}</div>${q.context?sentence(q.context)+listen(q.context):''}${q.t.k?.shapeNote?'<div>'+studyProseV18(q.t.k.shapeNote)+'</div>':why}${q.self?'<p class="path-tip">'+(q.type==='speak'?'核对用词、停顿和句尾。说法不同但意思自然，也可以通过。':'核对意思、助词和时态。表达自然即可。')+'</p>':''}<div class="path-call">${op}</div></section>`
  }
  function completed(g,r){
-  const stage=g.s,group=g.id===1&&stage.main,win=group&&['learn','test'].includes(r.mode),next=win?stage.lesson.stages[stage.num]:stage.groups[g.id];
-  const take=win&&next?link(next.key,'下一关 →','path-primary'):!win&&next&&r.mode!=='wrong'?link(next.key,'下一组 →','path-primary'):link(stage.main?String(stage.lesson.id):stage.key,'返回关卡','path-primary');
-  const missed=misses(r.mode==='wrong'?r.scope:stage.key).length;
-  return `<section class="path-finish"><span class="path-stamp">✓</span><h2>${win?'第 '+stage.ordinal+' 关通过':r.mode==='wrong'?'本轮复习完成':'本组练习完成'}</h2><p>首答通过 ${r.initial-r.errors.length} / ${r.initial}${r.errors.length?'　重练通过 '+r.errors.length:''}</p><div class="path-call">${take}${r.mode!=='wrong'?act('again','重做本组',g.key,'path-lite'):''}${missed?link('wrong/'+(r.mode==='wrong'?r.scope:stage.key),'错题复习 · '+missed,'path-lite'):''}</div>${win?'<p class="path-tip">'+link(stage.key,'继续巩固本关 · 已完成 '+done(stage)+' / '+stage.groups.length+' 组 →')+'</p>':''}</section>`
+  const s=g.s,usual=counts(r),scope=r.mode==='wrong'?r.scope:s.key,missed=misses(scope).length;
+  const full=usual&&passed(s),block=usual&&complete(g.block);
+  const next=usual?following(g,r):null;
+  const heading=!usual?(r.mode==='wrong'?'本轮复习完成':r.mode==='kanji'?'读音练习完成':'复习完成'):
+   r.replay&&!next?'复习完成':full&&(!r.replay||next?.s!==s)?(s.main?'第 '+s.ordinal+' 关通过':'专项完成'):block&&next?.block!==g.block?stepLabel(g)+'完成':'本轮完成';
+  let take;
+  if(!usual){
+   take=r.mode==='wrong'?link(scope||'',scope?'返回学习':'全册关卡','path-primary'):link(s.key+'/set/'+g.id,'回到本节','path-primary');
+  }else if(next){
+   const label=next.block===g.block?'下一轮':next.s===s?(next.block.no===g.block.no+1?'下一节':'继续第 '+next.block.no+' 节'):
+    next.s.lesson!==s.lesson?(next.s.lesson.id===s.lesson.id+1?'下一课':'继续第 '+next.s.lesson.id+' 课'):
+    next.s.ordinal===s.ordinal+1?'下一关':'继续第 '+next.s.ordinal+' 关';
+   take=link(next.key+(r.replay?'/'+r.replay:''),label+' →','path-primary');
+  }else if(r.replay==='section'){
+   const dest=goal(s.main?all():[s]);
+   take=ok(dest)?link(s.key,'返回本关','path-primary'):link(dest.key,'继续学习 →','path-primary');
+  }else take=link('','全册关卡','path-primary');
+  const hint=next?`<p class="path-tip">${next.s===s?'':esc(chapter(next.s))+' · '}${stepLabel(next)} · ${esc(next.name)}</p>`:'';
+  const retry=usual?act('repeat','重学本节',g.key,'path-lite'):'';
+  let total=r.initial,errors=r.errors.length;
+  if(usual&&block){
+   const scores=g.block.groups.map(x=>state().results43?.[x.key]).filter(Boolean);
+   total=scores.reduce((n,x)=>n+x[0],0);errors=scores.reduce((n,x)=>n+x[1],0)
+  }
+  const fix=missed?link('wrong'+(scope?'/'+scope:''),'错题复习 · '+missed,'path-lite'):'';
+  return `<section class="path-finish"><span class="path-stamp">✓</span><h2>${usual&&s.main&&!next&&!r.replay?'本册全部通关':heading}</h2><p>首答通过 ${total-errors} / ${total}${errors?'　重练通过 '+errors:''}</p>${hint}<div class="path-call">${take}${retry}${fix}</div></section>`
  }
  function run(g,r){
-  const q=r.done?null:resolve(r);if(q&&r.mode==='wrong')g=q.t.group;
-  const s=g.s,l=s.lesson,study=r.phase==='learn',total=study?g.items.length:r.queue.length;
+  const study=r.phase==='learn'&&!r.done,q=r.done||study?null:resolve(r);if(q&&r.mode==='wrong')g=q.t.group;
+  const s=g.s,l=s.lesson,range=r.done?null:roundRange(g,r);
+  const start=study?range.from:range?.offset||0,total=r.done?1:(study?range.until:range.end)-start,index=r.i-start;
   current={g,r,q};
-  const back=link(s.key+'/set/'+g.id,'← '+esc(s.main?'第 '+s.ordinal+' 关':s.name),'path-back');
-  const jump=study?act('begin','进入检测 →','','path-lite'):'';
+  const back=link(s.key+'/set/'+g.id,'← '+esc(s.main?'第 '+s.ordinal+' 关':'专项'),'path-back');
   const phase=r.mode==='wrong'?'错题':r.mode==='kanji'?'读音':study?'学习':'检测';
-  const caption=back+`<span>${esc(g.name)}${g.parts>1?' · '+g.part:''}</span>`+(r.done?'':`<small>${phase} ${r.i+1} / ${total}</small>`);
-  const trail=progress(r.done?total:r.i+(r.review?1:0),total);
+  const title=counts(r)?stepLabel(g)+(g.block.count>1&&!r.done?' · '+(g.offset+(r.round||0)+1)+' / '+g.block.count+' 轮':''):esc(g.name);
+  const caption=back+`<span>${title}</span>`+(r.done?'':`<small>${phase} ${index+1} / ${total}</small>`);
+  const trail=progress(r.done?1:index+(r.review?1:0),total);
   let html;
   if(r.done)html=completed(g,r);
   else if(study){
    const t=g.items[r.i];current.q={key:t.key,t,u:t.u,reason:P.explanation(t),answer:t.u.ja,label:'学习卡',prompt:g.name,seed:0};
-   const next=r.i+1===total?act('begin','开始检测 →','','path-primary'):act('next-card','下一张 →','','path-primary');
-   html=modelCard(t)+`<div class="path-call">${next}${r.i>0?act('prev-card','上一张','','path-lite'):''}${r.i+1<total?jump:''}</div>`
+   const next=index+1===total?act('begin','开始检测 →','','path-primary'):act('next-card','下一张 →','','path-primary');
+   html=modelCard(t)+`<div class="path-call">${next}${index>0?act('prev-card','上一张','','path-lite'):''}</div>`
   }else html=r.review||r.reveal?solution(q,r):questionBody(q,r);
-  return board(l,s,caption)+`<div class="path-main path-run" data-study-phase="${r.done?'done':study?'study':r.review?'feedback':r.reveal?'compare':'quiz'}">${trail}${html}</div>`
+  const name=counts(r)&&!r.done?`<div class="path-topic">${esc(g.name)}</div>`:'';
+  return board(l,s,caption)+`<div class="path-main path-run" data-study-phase="${r.done?'done':study?'study':r.review?'feedback':r.reveal?'compare':'quiz'}">${name}${trail}${html}</div>`
  }
  function redraw(instant=false){
   const v=current;if(!v)return;
@@ -1388,8 +1498,10 @@ const StudyV42=(()=>{
  }
  function dispatch(b){
   const a=b.dataset.study,v=b.dataset.value;
-  if(a==='pick')return navigateV8('learn/'+$('[data-group-page]').dataset.groupPage+'/set/'+v);
-  if(a==='test'||a==='kanji'||a==='again')return start(P.sections.get(v),a==='again'?'learn':a);
+  if(a==='repeat'){
+   const g=P.sections.get(v).block.groups[0];
+   return navigateV8('learn/'+g.key+'/section')
+  }
   if(a==='wrong'||a==='one')return practiceWrong(a==='wrong'?v:location.hash.split('/').slice(2).join('/'),a==='one'?v:'');
   if(!current)return;
   const {g,r,q}=current;
@@ -1402,8 +1514,8 @@ const StudyV42=(()=>{
   if(a==='record')return mic(b);
   if(a==='hint'){b.textContent=q.hint;b.disabled=true;return}
   if(r.done)return;
-  if(a==='next-card'||a==='prev-card'){r.i=Math.max(0,Math.min(g.items.length-1,r.i+(a==='next-card'?1:-1)))}
-  else if(a==='begin'){r.phase='quiz';r.i=0}
+  if(a==='next-card'||a==='prev-card'){const range=roundRange(g,r);r.i=Math.max(range.from,Math.min(range.until-1,r.i+(a==='next-card'?1:-1)))}
+  else if(a==='begin'&&r.phase==='learn'){const range=roundRange(g,r);if(r.i+1!==range.until)return;r.phase='quiz';r.i=range.offset}
   else if(a==='pick-word'||a==='undo'){
    if(a==='pick-word'&&!r.picks.includes(+v))r.picks.push(+v);else if(a==='undo')r.picks.splice(+v,1);
    save();redraw(true);return
@@ -1419,7 +1531,12 @@ const StudyV42=(()=>{
    const val=a==='choose'?q.options[+v]:a==='skip'?'':q.type==='order'?r.picks.map(i=>q.chunks[i].text).join(''):r.draft;
    check(r,q,val)
   }else if(a==='next'&&r.review)advance(g,r);else return;
-  save();redraw()
+  save();
+  if(r.done&&counts(r)){
+   const next=following(g,r);
+   if(next?.block===g.block)return navigateV8('learn/'+next.key+(r.replay?'/'+r.replay:''))
+  }
+  redraw()
  }
  document.addEventListener('click',e=>{
   const b=e.target.closest('[data-study]');if(!b||b.disabled||!b.isConnected)return;
@@ -1549,7 +1666,7 @@ function reviewView(mode,id){return reviewViewV8(mode==='lesson'?id:null)}
 
 function savedView(){return notebookViewV9()}
 function settings(){modal('设置与资料',`<div class="settings-list"><div class="settings-row"><span>显示假名</span><input type="checkbox" aria-label="显示假名" data-change="furi" ${S.furi!==false?'checked':''}></div><div class="settings-row"><label for="font-select">正文字号</label><select class="select" id="font-select" data-change="font">${[15,16,17,18,20,22].map(n=>`<option value="${n}" ${S.font===n?'selected':''}>${n}</option>`).join('')}</select></div><div class="settings-row"><span>朗读速度</span>${playbackRateSelectV9()}</div><div class="setting-divider"></div><div class="settings-row"><span>学习记录</span><div class="actions">${button('导出','export','','text-button')}<label class="text-button import-label">导入<input type="file" accept="application/json,.json" id="import-state" hidden></label></div></div>${button('使用说明','help','','text-button')}<div class="setting-divider"></div>${button('清除本机记录','reset','','text-button')}</div>`)}
-function help(){modal('使用说明',`<div class="help-copy"><p>各栏目右侧选择分组、课次或来源，下一行切换当前内容。</p><p>日语下方依次显示中文和罗马音。罗马音用空格分词，用 / 提示意群停顿。</p><p>“听”播放当前条目；通读进度条播放全文。在“听”旁可选择0.25、0.5、1、1.5、2倍速。</p><p>各处收藏与笔记汇总到“收藏夹·笔记本”，按册别和原来的课程、模块标注。学习记录保存在本设备，换设备可导出和导入。</p><p>初级和中级优先采用教材原声，补充条目与高级内容采用预先生成的男声。</p><h3>开放词典授权</h3><p>补充释义来自 <a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noopener">Tomoshi 开放词典</a>，上游含 JMdict / EDRDG，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> 分享。<a href="dictionary-derived-lexicon.json" download>下载采用的词典释义</a>。</p></div>`)}
+function help(){modal('使用说明',`<div class="help-copy"><p>各栏目右侧选择分组、课次或来源，下一行切换当前内容。</p><p>日语下方依次显示中文和罗马音。罗马音用空格分词，用 / 提示意群停顿。</p><p>“听”播放当前条目；通读进度条播放全文。在“听”旁可选择0.25、0.5、1、1.5、2倍速。</p><p>在“学习”里，读完本轮学习卡再答题。错题会再次出现。做完本关各节才能过关，退出后点“继续学习”可接着上次的进度。</p><p>各处收藏与笔记汇总到“收藏夹·笔记本”，按册别和原来的课程、模块标注。学习记录保存在本设备，换设备可导出和导入。</p><p>初级和中级优先采用教材原声，补充条目与高级内容采用预先生成的男声。</p><h3>开放词典授权</h3><p>补充释义来自 <a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noopener">Tomoshi 开放词典</a>，上游含 JMdict / EDRDG，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> 分享。<a href="dictionary-derived-lexicon.json" download>下载采用的词典释义</a>。</p></div>`)}
 function addSaved(item){if(item.type==='sentence'&&!item.id&&item.example?.id)item.id=item.example.id;const exists=S.wrong.some(x=>savedNoteKeyV32(x)===savedNoteKeyV32(item));if(!exists){S.wrong.push(savedSnapshotV9(item));save()}toast('已收藏')}
 function startQuiz(kind,id){
  if(kind==='kana'){
@@ -1598,6 +1715,6 @@ document.addEventListener('input',e=>{const t=e.target;if(t.dataset.note){S.note
 function setupCanvas(id='writing'){const canvas=document.getElementById(id),ctx=canvas.getContext('2d');let down=false;ctx.lineWidth=7;ctx.lineCap='round';ctx.strokeStyle='#355b70';const pos=e=>{const b=canvas.getBoundingClientRect();return [(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height]};canvas.addEventListener('pointerdown',e=>{down=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...pos(e))});canvas.addEventListener('pointermove',e=>{if(down){ctx.lineTo(...pos(e));ctx.stroke()}});canvas.addEventListener('pointerup',()=>down=false);canvas.addEventListener('pointercancel',()=>down=false)}
 $('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog'))closeModalV9()});$('#dialog').addEventListener('cancel',e=>{e.preventDefault();closeModalV9()});window.addEventListener('hashchange',()=>{if($('#dialog').open)$('#dialog').close();activeExamples=[];render()});document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||e.isComposing)return;if($('#dialog').open){if(!document.querySelector('.kana-direction-pad'))return;const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key],target=direction&&kanaNeighborV39(currentKanaCardV39,direction);if(direction){e.preventDefault();if(target)kanaCard(target)}return;}if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const next=$(`.reading-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.pager button[data-action="course-step"]:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.reference-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`);if(next&&!next.disabled){e.preventDefault();next.click()}}});
 installV8Navigation();
-if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js?v=42').catch(()=>{});render();
+if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js?v=43').catch(()=>{});render();
 
 document.addEventListener('official-audio-error',e=>toast(e.detail));
