@@ -320,3 +320,17 @@ html body button.listen-button,html body button[data-action="audio-play"]{font-f
 .paired-kana{font-family:var(--font-ja);display:inline-block;margin-right:1.25em;font-weight:600;line-height:1.8}
 .path-main .path-overview .path-line{flex-wrap:wrap}
 @media(max-width:650px){.study-guide{font-size:max(15px,var(--study-translation-size))}.study-guide .guide-change{font-size:1.2em}.paired-kana{display:block;margin:0 0 2px}.path-option{gap:11px;padding:9px 13px}}
+
+/* Keep the heading still on short screens. Only the body of the dialog scrolls. */
+@media screen {
+  html:has(#dialog[open]){overflow:hidden;overscroll-behavior:none}
+  #dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+  #dialog-content{display:flex;flex-direction:column;min-height:0;width:100%}
+  #dialog .dialog-top{flex:none}
+  #dialog .dialog-body{min-height:0}
+  #dialog,.dialog-body,.note-comment-panel{overscroll-behavior-y:none}
+  @media(max-height:440px){
+    #dialog{padding-block:12px;max-height:94dvh}
+    #dialog .dialog-top{margin-bottom:10px}
+  }
+}

@@ -11,7 +11,6 @@ function withStudyTransitionV9(update,selector='#main',immediate=false){
   if(!current())return;update();state.animation.cancel();element.dataset.transitionPhase='in';state.animation=element.animate([{opacity:0},{opacity:1}],{duration:140,easing:'ease-out'});return state.animation.finished;
  }).then(()=>{if(current())element.dataset.transitionPhase='idle'}).catch(()=>{});
 }
-function closeModalV9(){if($('#dialog').open)withStudyTransitionV9(()=>$('#dialog').close(),'#dialog-content')}
 let studyPageChangeV37=0;
 function withStudyStartV37(update,selector='#main'){
  const token=++studyPageChangeV37,element=document.querySelector(selector);if(element){studyTransitionStatesV9.get(element)?.animation?.cancel();studyTransitionStatesV9.delete(element)}

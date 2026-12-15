@@ -131,7 +131,20 @@ function notebookEntryV9(row){
 }
 function notebookResultsV9(){const all=notebookEntriesV9(),items=all.filter(r=>(notebookFilterV9==='all'?r.kind!=='note'||savedForNoteV32(r)<0:r.kind===notebookFilterV9)&&(notebookBookV9==='all'||r.book===notebookBookV9)&&(notebookAreaV9==='all'||r.source.area===notebookAreaV9));const size=20,max=Math.max(0,Math.ceil(items.length/size)-1);notebookPageV39=Math.max(0,Math.min(notebookPageV39,max));return (items.slice(notebookPageV39*size,(notebookPageV39+1)*size).map(notebookEntryV9).join('')||'<div class="empty">收藏与笔记会保存在这里</div>')+boundaryPagerV38(notebookPageV39>0?button('← 上一页','notebook-page',`data-page="${notebookPageV39-1}"`):'',notebookPageV39<max?button('下一页 →','notebook-page',`data-page="${notebookPageV39+1}"`):'','pager sequence-pager')}
 
-function updateNotebookV9(start=false){const target=document.querySelector('#notebook-results');if(!target)return;const update=()=>{target.innerHTML=notebookResultsV9();window.OfficialVoice?.sync()};if(start)withStudyStartV37(update,'#notebook-results');else withStudyTransitionV9(update,'#notebook-results')}
+function updateNotebookV9(start=false,returnTo=null){
+ const target=document.querySelector('#notebook-results');if(!target)return;
+ const update=()=>{
+  const restore=returnTo&&document.activeElement===returnTo;
+  target.innerHTML=notebookResultsV9();window.OfficialVoice?.sync();
+  if(restore){
+   const {action,book,noteKey,index}=returnTo.dataset;
+   const button=[...target.querySelectorAll('.notebook-actions button')].find(({dataset:d})=>
+    d.action===action&&d.book===book&&d.noteKey===noteKey&&d.index===index);
+   (button||document.querySelector('[data-action="notebook-filter"].active'))?.focus({preventScroll:true});
+  }
+ };
+ if(start)withStudyStartV37(update,'#notebook-results');else withStudyTransitionV9(update,'#notebook-results')
+}
 function notebookViewV9(){
  for(const book of Object.keys(window.BOOKS))ensureNotebookBookV9(book);
  return `<div class="learning-switchboard notebook-switchboard"><div class="switchboard-top"><h1>收藏夹·笔记本</h1><select class="select section-select" aria-label="收藏来源" data-notebook-filter="area">${["all","五十音","课程","语汇","语法","学习"].map(id=>`<option value="${id}" ${notebookAreaV9===id?"selected":""}>${id==="all"?"全部来源":id}</option>`).join("")}</select></div><div class="switchboard-bottom"><div class="notebook-filters">${[['all','全部'],['saved','收藏'],['note','笔记']].map(([id,label])=>button(label,'notebook-filter',`data-filter="${id}"`,notebookFilterV9===id?'active':'')).join('')}</div><select class="select notebook-book-select" aria-label="收藏册别" data-notebook-filter="book">${[['all','全部册别'],...Object.keys(window.BOOKS).map(id=>[id,bookLabelV9(id)])].map(([id,label])=>`<option value="${id}" ${notebookBookV9===id?'selected':''}>${label}</option>`).join('')}</select></div></div><div id="notebook-results">${notebookResultsV9()}</div>`;

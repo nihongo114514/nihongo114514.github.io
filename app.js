@@ -35,7 +35,68 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{toast('记
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),2800)}
 function button(t,a,attrs='',cls=''){return `<button type="button" class="${cls}" data-action="${a}" ${attrs}>${t}</button>`}
 function boundaryPagerV38(previous,next,cls='pager'){return previous||next?`<div class="${cls}">${previous||'<span aria-hidden="true"></span>'}${next||'<span aria-hidden="true"></span>'}</div>`:''}
-function modal(title,body,onOpen){window.OfficialVoice?.stop();closeNotePanelV29(false);withStudyTransitionV9(()=>{$('#dialog-content').innerHTML=`<div class="dialog-top"><h2>${esc(title)}</h2><div class="dialog-tools"><button class="close" data-action="close" aria-label="关闭">×</button></div></div><div class="dialog-body">${body}</div>`;if(!$('#dialog').open)$('#dialog').showModal();$('#dialog').scrollTop=0;$('#dialog-content').scrollTop=0;$('.dialog-body').scrollTop=0;window.OfficialVoice?.sync();onOpen?.()},'#dialog-content')}
+// Help and handwriting open from another view. A new word, kana or question
+// replaces the current view instead, so one dismissal still ends the exercise.
+const dialogParentsV47=[];
+function modal(title,body,onOpen,from){
+ window.OfficialVoice?.stop();closeNotePanelV29(false);
+ const dialog=$('#dialog'),content=$('#dialog-content'),opening=!dialog.open;
+ if(opening)dialogParentsV47.length=0;
+ const child=!opening&&from&&content.contains(from);
+ const show=()=>{
+  if(child)dialogParentsV47.push({nodes:[...content.childNodes],top:$('.dialog-body').scrollTop,from});
+  content.innerHTML=`<div class="dialog-top"><h2 id="dialog-title">${esc(title)}</h2><div class="dialog-tools"><button class="close" data-action="close" aria-label="关闭">×</button></div></div><div class="dialog-body">${body}</div>`;
+  if(!dialog.open)dialog.showModal();
+  dialog.scrollTop=0;content.scrollTop=0;$('.dialog-body').scrollTop=0;
+  if(!opening)content.querySelector('.close').focus({preventScroll:true});
+  window.OfficialVoice?.sync();onOpen?.();
+ };
+ // Mount a new layer immediately so a quick Escape always acts on it.
+ if(opening||child){
+  withStudyTransitionV9(show,'#dialog-content',true);
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const a=content.animate([{opacity:0},{opacity:1}],{duration:140,easing:'ease-out'});a.id='study-enter';
+  }
+ }else withStudyTransitionV9(show,'#dialog-content');
+}
+function closeModalV9(){
+ const dialog=$('#dialog');if(!dialog.open)return;
+ withStudyTransitionV9(()=>{
+  const parent=dialogParentsV47.pop();
+  if(!parent){dialog.close();return}
+  $('#dialog-content').replaceChildren(...parent.nodes);
+  $('.dialog-body').scrollTop=parent.top;
+  parent.from.focus({preventScroll:true});window.OfficialVoice?.sync();
+ },'#dialog-content');
+}
+function dismissPopupV47(){
+ if(notePanelV29)closeNotePanelV29(true,true);
+ else closeModalV9();
+}
+function installPopupsV47(){
+ const dialog=$('#dialog');
+ containPopupScrollV47(dialog);
+ dialog.addEventListener('click',e=>{if(e.target===dialog)closeModalV9()});
+ dialog.addEventListener('cancel',e=>{e.preventDefault();dismissPopupV47()});
+ dialog.addEventListener('close',()=>{
+  if(dialog.open)return;
+  dialogParentsV47.length=0;
+  if(notePanelV29&&dialog.contains(notePanelV29))closeNotePanelV29(false);
+ });
+ document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.isComposing||e.keyCode===229||e.defaultPrevented||(!notePanelV29&&!dialog.open))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(!e.repeat)dismissPopupV47();
+ },true);
+ window.addEventListener('hashchange',()=>{
+  closeNotePanelV29(false);
+  if(dialog.open){
+   withStudyTransitionV9(()=>dialog.close(),'#dialog-content',true);
+   dialogParentsV47.length=0;
+  }
+  activeExamples=[];render();
+ });
+}
 function nav(r){const active=r==='lesson'?'lessons':['home','reader','resources'].includes(r)?'lessons':r;$('#main-nav').innerHTML=[['kana','五十音'],['lessons','课程'],['vocabulary','语汇'],['grammar','语法'],['learn','学习'],['notebook','收藏夹·笔记本']].map(([id,t])=>`<a class="nav-item ${active===id?'active':''}" href="#${id}">${t}</a>`).join('')}
 if(!S.typographyV18){if(S.font===17)S.font=18;S.typographyV18=true;save()}
 function furiState(){document.body.classList.toggle('no-furi',S.furi===false);document.documentElement.style.setProperty('--font',S.font+'px');document.documentElement.style.setProperty('--jp',Math.max(29,Math.min(43,S.font+15))+'px')}
@@ -98,7 +159,7 @@ function reviewView(mode,id){return reviewViewV8(mode==='lesson'?id:null)}
 
 function savedView(){return notebookViewV9()}
 function settings(){modal('设置与资料',`<div class="settings-list"><div class="settings-row"><span>显示假名</span><input type="checkbox" aria-label="显示假名" data-change="furi" ${S.furi!==false?'checked':''}></div><div class="settings-row"><label for="font-select">正文字号</label><select class="select" id="font-select" data-change="font">${[15,16,17,18,20,22].map(n=>`<option value="${n}" ${S.font===n?'selected':''}>${n}</option>`).join('')}</select></div><div class="settings-row"><span>朗读速度</span>${playbackRateSelectV9()}</div><div class="setting-divider"></div><div class="settings-row"><span>学习记录</span><div class="actions">${button('导出','export','','text-button')}<label class="text-button import-label">导入<input type="file" accept="application/json,.json" id="import-state" hidden></label></div></div>${button('使用说明','help','','text-button')}<div class="setting-divider"></div>${button('清除本机记录','reset','','text-button')}</div>`)}
-function help(){modal('使用说明',`<div class="help-copy"><p>各栏目右侧选择分组、课次或来源，下一行切换当前内容。</p><p>日语下方依次显示中文和罗马音。罗马音用空格分词，用 / 提示意群停顿。</p><p>“听”播放当前条目；通读进度条播放全文。在“听”旁可选择0.25、0.5、1、1.5、2倍速。</p><p>在“学习”里，读完本轮学习卡再答题。错题会再次出现。做完本关各节才能过关，退出后点“继续学习”可接着上次的进度。</p><p>各处收藏与笔记汇总到“收藏夹·笔记本”，按册别和原来的课程、模块标注。学习记录保存在本设备，换设备可导出和导入。</p><p>初级和中级优先采用教材原声，补充条目与高级内容采用预先生成的男声。</p><h3>开放词典授权</h3><p>补充释义来自 <a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noopener">Tomoshi 开放词典</a>，上游含 JMdict / EDRDG，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> 分享。<a href="dictionary-derived-lexicon.json" download>下载采用的词典释义</a>。</p></div>`)}
+function help(from){modal('使用说明',`<div class="help-copy"><p>各栏目右侧选择分组、课次或来源，下一行切换当前内容。</p><p>日语下方依次显示中文和罗马音。罗马音用空格分词，用 / 提示意群停顿。</p><p>“听”播放当前条目；通读进度条播放全文。在“听”旁可选择0.25、0.5、1、1.5、2倍速。</p><p>在“学习”里，读完本轮学习卡再答题。错题会再次出现。做完本关各节才能过关，退出后点“继续学习”可接着上次的进度。</p><p>各处收藏与笔记汇总到“收藏夹·笔记本”，按册别和原来的课程、模块标注。学习记录保存在本设备，换设备可导出和导入。</p><p>初级和中级优先采用教材原声，补充条目与高级内容采用预先生成的男声。</p><h3>开放词典授权</h3><p>补充释义来自 <a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noopener">Tomoshi 开放词典</a>，上游含 JMdict / EDRDG，按 <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> 分享。<a href="dictionary-derived-lexicon.json" download>下载采用的词典释义</a>。</p></div>`,null,from)}
 function addSaved(item){if(item.type==='sentence'&&!item.id&&item.example?.id)item.id=item.example.id;const exists=S.wrong.some(x=>savedNoteKeyV32(x)===savedNoteKeyV32(item));if(!exists){S.wrong.push(savedSnapshotV9(item));save()}toast('已收藏')}
 function startQuiz(kind,id){
  if(kind==='kana'){
@@ -126,14 +187,14 @@ function verbTable(index=0){verbTableV8(index)}
 function nounBuilder(){const subjects=[['私','わたし','我'],['田中さん','たなかさん','田中先生／女士'],['兄','あに','哥哥']],nouns=[['学生','がくせい','学生'],['先生','せんせい','老师'],['会社員','かいしゃいん','公司职员']],endings=[['です','是'],['でした','以前是'],['ではありません','不是'],['ではありませんでした','以前不是']];window.nounSlots={subjects,nouns,endings};modal('名词判断',`<div class="noun-picker"><select class="select" aria-label="替换话题" id="noun-subject" data-change="noun">${subjects.map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('')}</select><select class="select" aria-label="替换身份" id="noun-noun" data-change="noun">${nouns.map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('')}</select></div><select class="select" aria-label="句尾形式" id="noun-form" data-change="noun">${endings.map((x,i)=>`<option value="${i}">${x[0]}</option>`).join('')}</select><div id="noun-output" style="margin-top:25px"></div>`,updateNoun)}
 function updateNoun(){const {subjects,nouns,endings}=window.nounSlots,s=subjects[Number($('#noun-subject').value)],n=nouns[Number($('#noun-noun').value)],e=endings[Number($('#noun-form').value)],ja=s[0]+'は'+n[0]+e[0]+'。',kana=s[1]+'は'+n[1]+e[0]+'。';$('#noun-output').innerHTML=`<div class="sentence">${jp(ja,align(ja,kana))}</div><div class="translation">${s[2]}${e[1]}${n[2]}。</div>${romajiLineV10(['Watashi','Tanaka-san','Ani'][Number($('#noun-subject').value)]+' wa / '+['gakusei','sensei','kaishain'][Number($('#noun-noun').value)]+' '+['desu.','deshita.','de wa arimasen.','de wa arimasen deshita.'][Number($('#noun-form').value)])}${voiceButton(ja)}<div class="study-guide"><p>${jp(s[0])} 后加「は」，提出话题。${jp(n[0])} 说明这个人的身份。${['「です」表示礼貌的肯定判断。','把「です」换成「でした」，表示过去是这个身份。','把「です」换成「ではありません」，表示现在不是这个身份。','把「です」换成「ではありません」表示否定，再加「でした」，表示过去不是这个身份。'][Number($('#noun-form').value)]}</p></div>`}
 function render(options={}){if(location.hash==='#main'){$('#main').focus();return}const first=!shownRouteV8;if(first){renderV8();if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const a=$('#main').animate([{opacity:0},{opacity:1}],{duration:160,easing:'ease-out'});a.id='study-enter'}}else return withStudyStartV37(()=>renderV8())}
-document.addEventListener('click',e=>{const t=e.target.closest('[data-action]');if(!t||t.disabled)return;const act=t.dataset.action;if(act==='close')closeModalV9();else if(act==='settings')settings();else if(act==='help')help();else if(act==='part'){const ex=activeExamples[Number(t.dataset.ex)],p=ex?.parts[Number(t.dataset.part)];if(!p)return;const box=t.closest('.sentence-block');box.querySelectorAll('.chunk').forEach(el=>el.classList.toggle('active',el===t));box.querySelector('.part-note').textContent=p.note;}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-action]');if(!t||t.disabled)return;const act=t.dataset.action;if(act==='close')closeModalV9();else if(act==='settings')settings();else if(act==='help')help(t);else if(act==='part'){const ex=activeExamples[Number(t.dataset.ex)],p=ex?.parts[Number(t.dataset.part)];if(!p)return;const box=t.closest('.sentence-block');box.querySelectorAll('.chunk').forEach(el=>el.classList.toggle('active',el===t));box.querySelector('.part-note').textContent=p.note;}
  else if(act==='reading-layout'){S.readingLayout=t.dataset.mode;save();render()}else if(act==='reading-translation'){S.readingTranslation=!S.readingTranslation;save();render()}else if(act==='reading-focus'){S.readingLayout='sentence';save();route(readingRoute(t.dataset.lesson,t.dataset.section,t.dataset.index))}else if(act==='reading-step')readingStep(t);
  else if(act==='course-step'){const l=byLesson(t.dataset.lesson),p=Number(t.dataset.point);if(l&&Number.isInteger(p)&&p>=0&&p<l.grammar.length)route(`lesson/${l.id}/notes/${p}`)}
 
  else if(act==='save-sentence'){const ex=activeExamples[Number(t.dataset.index)];if(ex)addSaved({type:'sentence',ja:ex.ja,zh:ex.zh,example:ex})}else if(act==='save-word')addSaved({type:'word',id:t.dataset.id});
  else if(act==='word-page')switchWordPageV9(t);
  else if(act==='kana-direction'){const target=kanaNeighborV39(currentKanaCardV39,t.dataset.direction);if(target)kanaCard(target)}else if(act==='review-step'){const n=Number(t.dataset.index);if(Number.isInteger(n)&&n>=0&&n<(window.reviewWords||[]).length){reviewIndex=n;render()}}else if(act==='conjugation-step'){const n=Number(t.dataset.index),g=window.STUDY_REFERENCE.conjugations.find(x=>x.id===conjugationKindV8)||window.STUDY_REFERENCE.conjugations[0];if(Number.isInteger(n)&&n>=0&&n<g.entries.length)verbTableV8(n)}
- else if(act==='kana-mode'){kanaMode=t.dataset.mode;render()}else if(act==='kana')kanaCard(t.dataset.kana);else if(act==='write-kana')writeKanaPairV29(t.dataset.kana);else if(act==='clear-writing'){const c=document.getElementById(t.dataset.canvas);if(c)c.getContext('2d').clearRect(0,0,c.width,c.height);}
+ else if(act==='kana-mode'){kanaMode=t.dataset.mode;render()}else if(act==='kana')kanaCard(t.dataset.kana);else if(act==='write-kana')writeKanaPairV29(t.dataset.kana,t);else if(act==='clear-writing'){const c=document.getElementById(t.dataset.canvas);if(c)c.getContext('2d').clearRect(0,0,c.width,c.height);}
  else if(act==='kana-quiz')startQuiz('kana');else if(act==='lesson-quiz')startQuiz('lesson',t.dataset.lesson);else if(act==='quiz-answer')answerQuizV27(t);else if(act==='quiz-next')startQuiz(quiz.kind,quiz.id);
  else if(act==='lab-pattern'){labPattern=t.dataset.id;labExample=0;render()}else if(act==='lab-example'){labExample+=Number(t.dataset.step);render()}else if(act==='verb-table')verbTable();else if(act==='noun-builder')nounBuilder();
  else if(act==='flip'){flipped=!flipped;const w=window.reviewWords[reviewIndex];withStudyTransitionV9(()=>{t.innerHTML=`<span class="word">${jp(w.word,w.ruby)}</span>${flipped?`<span class="meaning">${studyProseV18(w.meaning)}</span><span class="pos">${esc(w.pos)}</span>`:''}`},'.flashcard')}
@@ -145,8 +206,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-action]');
 document.addEventListener('change',async e=>{const t=e.target,key=t.dataset.change;if(key==='reading-sentence')route(readingRoute(t.dataset.lesson,t.dataset.section,t.value));else if(key==='point')route(`lesson/${t.dataset.lesson}/notes/${t.value}`);else if(key==='kana-group'){kanaGroup=t.value;if(location.hash.startsWith('#kana/'))route('kana');else render()}else if(key==='lab-category'){labCategory=t.value;labPattern='';labExample=0;render()}else if(key==='furi'){S.furi=t.checked;save();furiState()}else if(key==='font'){S.font=Number(t.value);save();furiState()}else if(key==='verb')verbTable(Number(t.value));else if(key==='noun')updateNoun();else if(t.id==='import-state'){try{const file=t.files[0];if(!file)return;if(file.size>10e6)throw Error();const state=JSON.parse(await file.text());if((state.bookId&&state.bookId!==window.BOOK_ID)||(!state.bookId&&window.BOOK_ID!=='beginner')){toast('请切换到这份记录对应的册别后再导入；旧版记录属于初级。');return}if(state.version!==1||!Array.isArray(state.learned)||!Array.isArray(state.wrong)||typeof state.notes!=='object'||typeof state.cards!=='object')throw Error();try{localStorage.setItem(KEY+'-before-import',JSON.stringify(S))}catch{}S={...JSON.parse(JSON.stringify(DEFAULT)),...state};retireScopeV27();save();$('#dialog').close();render();toast('已导入')}catch{toast('文件格式不正确')}}});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset.note){S.notes[t.dataset.note]=t.value;save()}});
 function setupCanvas(id='writing'){const canvas=document.getElementById(id),ctx=canvas.getContext('2d');let down=false;ctx.lineWidth=7;ctx.lineCap='round';ctx.strokeStyle='#355b70';const pos=e=>{const b=canvas.getBoundingClientRect();return [(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height]};canvas.addEventListener('pointerdown',e=>{down=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...pos(e))});canvas.addEventListener('pointermove',e=>{if(down){ctx.lineTo(...pos(e));ctx.stroke()}});canvas.addEventListener('pointerup',()=>down=false);canvas.addEventListener('pointercancel',()=>down=false)}
-$('#dialog').addEventListener('click',e=>{if(e.target===$('#dialog'))closeModalV9()});$('#dialog').addEventListener('cancel',e=>{e.preventDefault();closeModalV9()});window.addEventListener('hashchange',()=>{if($('#dialog').open)$('#dialog').close();activeExamples=[];render()});document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||e.isComposing)return;if($('#dialog').open){if(!document.querySelector('.kana-direction-pad'))return;const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key],target=direction&&kanaNeighborV39(currentKanaCardV39,direction);if(direction){e.preventDefault();if(target)kanaCard(target)}return;}if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const next=$(`.reading-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.pager button[data-action="course-step"]:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.reference-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`);if(next&&!next.disabled){e.preventDefault();next.click()}}});
+document.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)||e.isComposing)return;if($('#dialog').open){if(!document.querySelector('.kana-direction-pad'))return;const direction={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[e.key],target=direction&&kanaNeighborV39(currentKanaCardV39,direction);if(direction){e.preventDefault();if(target)kanaCard(target)}return;}if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const next=$(`.reading-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.pager button[data-action="course-step"]:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.reference-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager a:${e.key==='ArrowRight'?'last-child':'first-child'}`)||$(`.sequence-pager button:${e.key==='ArrowRight'?'last-child':'first-child'}`);if(next&&!next.disabled){e.preventDefault();next.click()}}});
 installV8Navigation();
-if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js?v=46').catch(()=>{});render();
+installPopupsV47();
+if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('./sw.js?v=47').catch(()=>{});render();
 
 document.addEventListener('official-audio-error',e=>toast(e.detail));
